@@ -835,18 +835,18 @@ function vHonours(){
     const pct = v => Math.round(Math.min(.99, Math.max(.01, v)) * 100), price = v => '$' + (1 / Math.min(.99, Math.max(.01, v))).toFixed(2);
     const rt = n => Math.round(ratingOf(R, n) * 100);
     const side = t => { const l = (t==='Green'?G:B).slice().sort((a,b)=>ratingOf(R,b)-ratingOf(R,a));
-      const bat = l.reduce((a,n)=>a+(R[n]?R[n].avg:0),0), wk = l.reduce((a,n)=>a+(R[n]?R[n].wpm:0),0);
-      return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'}</span></h2>${o?`<b class="tnum">${pct(t==='Green'?o.pg:o.pb)}%</b>`:''}</div>
+      const bat = l.reduce((a,n)=>a+(R[n]?R[n].avg:0),0), wk = l.reduce((a,n)=>a+(R[n]?R[n].wpm:0),0); const exp = l.reduce((a,n)=>a+(R[n]?R[n].g:0),0);
+      return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'} · ${exp} matches</span></h2>${o?`<b class="tnum">${pct(t==='Green'?o.pg:o.pb)}%</b>`:''}</div>
         ${l.length ? `<div class="tablewrap"><table class="mk"><thead><tr><th>Player</th><th class="n">Rating</th><th class="n">Bat avg</th><th class="n">Wkts/ match</th><th class="n hm">Matches</th></tr></thead><tbody>
         ${l.map(n=>`<tr><td>${R[n]?pLink(n):esc(n)+' <span class="pill debut">New</span>'}</td><td class="n"><b>${rt(n)}</b></td><td class="n">${R[n]?R[n].avg.toFixed(1):'–'}</td><td class="n">${R[n]?R[n].wpm.toFixed(1):'–'}</td><td class="n hm">${R[n]?R[n].g:0}</td></tr>`).join('')}
-        <tr><td class="muted small">Team total</td><td class="n"><b>${Math.round(l.reduce((a,n)=>a+rt(n),0))}</b></td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="hm"></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
+        <tr><td class="muted small">Team total</td><td class="n"><b>${Math.round(l.reduce((a,n)=>a+rt(n),0))}</b></td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="n hm"><b>${exp}</b></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
     const q = (mk.q||'').toLowerCase(), shown = all.filter(n => !q || n.toLowerCase().includes(q));
     body = `<div class="card"><h2>Team Picker</h2><p class="muted small">Pick two hypothetical sides and see each team’s chance of winning, based on every player’s record in past matches.</p>
       ${o ? `<div class="oddsbox"><div class="oddsrow"><div><span class="teamtag Green">Green</span><div class="oddsbig tnum">${pct(o.pg)}%</div><div class="muted small">${price(o.pg)}</div></div>
         <div class="oddsmid muted small">${Math.abs(o.pg-.5) < .03 ? 'Dead even' : (o.pg > .5 ? 'Green' : 'Blue') + ' favourites'}</div>
         <div style="text-align:right"><span class="teamtag Blue">Blue</span><div class="oddsbig tnum">${pct(o.pb)}%</div><div class="muted small">${price(o.pb)}</div></div></div>
         <div class="oddsbar"><span class="g" style="width:${(o.pg*100).toFixed(1)}%"></span><span class="b"></span></div>
-        ${G.length !== B.length ? `<p class="muted small">Uneven sides: the formula assumes someone on the smaller side bats twice.</p>` : ''}</div>`
+        ${(()=>{ const e = t => t.reduce((a,n)=>a+(R[n]?R[n].g:0),0), eg = e(G), eb = e(B); return `<p class="small" style="text-align:center;margin:4px 0">Experience: <span class="teamtag Green">Green</span> <b class="tnum">${eg}</b> matches v <b class="tnum">${eb}</b> <span class="teamtag Blue">Blue</span></p>`; })()}${G.length !== B.length ? `<p class="muted small">Uneven sides: the formula assumes someone on the smaller side bats twice.</p>` : ''}</div>`
         : '<p class="muted">Put at least one player on each side to see the odds.</p>'}
       <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><button data-act="mkeven" ${G.length+B.length<2?'disabled':''}>Make even teams</button><button data-act="mkswap" ${G.length+B.length?'':'disabled'}>Swap sides</button><button data-act="mkclear" ${G.length+B.length+mk.newp.length?'':'disabled'}>Clear</button></div>
       ${UI.mkmsg ? `<p class="muted small">${esc(UI.mkmsg)}</p>` : ''}</div>
