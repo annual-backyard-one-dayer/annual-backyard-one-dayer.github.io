@@ -833,13 +833,12 @@ function vHonours(){
     const all = [...players.map(p=>p.name), ...mk.newp];
     const G = all.filter(n=>mk.pick[n]==='Green'), B = all.filter(n=>mk.pick[n]==='Blue'), o = mockOdds(R, G, B);
     const pct = v => Math.round(Math.min(.99, Math.max(.01, v)) * 100), price = v => '$' + (1 / Math.min(.99, Math.max(.01, v))).toFixed(2);
-    const rt = n => Math.round(ratingOf(R, n) * 100);
-    const side = t => { const l = (t==='Green'?G:B).slice().sort((a,b)=>ratingOf(R,b)-ratingOf(R,a));
+    const side = t => { const l = (t==='Green'?G:B).slice();
       const bat = l.reduce((a,n)=>a+(R[n]?R[n].avg:0),0), wk = l.reduce((a,n)=>a+(R[n]?R[n].wpm:0),0); const exp = l.reduce((a,n)=>a+(R[n]?R[n].g:0),0);
       return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'} · ${exp} matches</span></h2>${o?`<b class="tnum">${pct(t==='Green'?o.pg:o.pb)}%</b>`:''}</div>
-        ${l.length ? `<div class="tablewrap"><table class="mk"><thead><tr><th>Player</th><th class="n">Rating</th><th class="n">Bat avg</th><th class="n">Wkts/ match</th><th class="n hm">Matches</th></tr></thead><tbody>
-        ${l.map(n=>`<tr><td>${R[n]?pLink(n):esc(n)+' <span class="pill debut">New</span>'}</td><td class="n"><b>${rt(n)}</b></td><td class="n">${R[n]?R[n].avg.toFixed(1):'–'}</td><td class="n">${R[n]?R[n].wpm.toFixed(1):'–'}</td><td class="n hm">${R[n]?R[n].g:0}</td></tr>`).join('')}
-        <tr><td class="muted small">Team total</td><td class="n"><b>${Math.round(l.reduce((a,n)=>a+rt(n),0))}</b></td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="n hm"><b>${exp}</b></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
+        ${l.length ? `<div class="tablewrap"><table class="mk"><thead><tr><th>Player</th><th class="n">Bat avg</th><th class="n">Wkts/ match</th><th class="n hm">Matches</th></tr></thead><tbody>
+        ${l.map(n=>`<tr><td>${R[n]?pLink(n):esc(n)+' <span class="pill debut">New</span>'}</td><td class="n">${R[n]?R[n].avg.toFixed(1):'–'}</td><td class="n">${R[n]?R[n].wpm.toFixed(1):'–'}</td><td class="n hm">${R[n]?R[n].g:0}</td></tr>`).join('')}
+        <tr><td class="muted small">Team total</td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="n hm"><b>${exp}</b></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
     const q = (mk.q||'').toLowerCase(), shown = all.filter(n => !q || n.toLowerCase().includes(q));
     body = `<div class="card"><h2>Team Picker</h2><p class="muted small">Pick two hypothetical sides and see each team’s chance of winning, based on every player’s record in past matches.</p>
       ${o ? `<div class="oddsbox"><div class="oddsrow"><div><span class="teamtag Green">Green</span><div class="oddsbig tnum">${pct(o.pg)}%</div><div class="muted small">${price(o.pg)}</div></div>
@@ -853,10 +852,10 @@ function vHonours(){
       <div class="teams2">${side('Green')}${side('Blue')}</div>
       <div class="card"><div class="row spread"><h2>Players</h2><span class="muted small">Tap Green or Blue next to each player</span></div>
         <div class="row"><input type="text" id="mk-q" placeholder="Search players" value="${esc(mk.q||'')}" style="flex:1"></div>
-        <div class="listscroll" id="mk-list"><div class="picklist">${shown.map(n=>`<div class="prow ${mk.pick[n]||''}"><span class="muted tnum small pnum">${R[n]?rt(n):'New'}</span><span class="pname">${esc(n)}</span>
+        <div class="listscroll" id="mk-list"><div class="picklist">${shown.map(n=>`<div class="prow ${mk.pick[n]||''}"><span class="muted tnum small pnum">${mk.newp.includes(n)?'New':'#'+(all.indexOf(n)+1)}</span><span class="pname">${esc(n)}</span>
           <div class="seg"><button class="Green ${mk.pick[n]==='Green'?'on':''}" data-act="mkpick" data-n="${esc(n)}" data-t="Green" aria-label="${esc(n)} to Green">Green</button><button class="Blue ${mk.pick[n]==='Blue'?'on':''}" data-act="mkpick" data-n="${esc(n)}" data-t="Blue" aria-label="${esc(n)} to Blue">Blue</button></div></div>`).join('') || '<span class="muted">No players match that search.</span>'}</div></div>
         <div class="row"><input type="text" id="mk-new" placeholder="Someone new, e.g. A. Smith" style="flex:1"><button data-act="mkaddp">Add newcomer</button></div>
-        <span class="muted small">The number beside each name is their rating: 100 is an average player on the day. Newcomers start at ${Math.round(RATE.prior*100)}.</span></div>
+        <span class="muted small">Newcomers are treated as a slightly below-average player until they’ve played.</span></div>
       <details class="card"><summary><b>How the odds are worked out</b></summary><div class="small">
         <p><b>1. Rate every player.</b> For each past match, a player’s Player of the Match points (runs, wickets and catches, without the one-off bonuses like personal bests) are compared with the average for everyone who played that day. 100 means an average performance; 200 means twice the average. This makes a 2-innings year fair against a 4-innings year.</p>
         <p><b>2. Recent form counts more.</b> Each year further back counts 85% as much as the one after it. Every player is also given two “imaginary” matches at ${Math.round(RATE.prior*100)}, so someone with one great game doesn’t look like a superstar, and a newcomer starts at ${Math.round(RATE.prior*100)}.</p>
