@@ -246,7 +246,7 @@ function render(){
   const f = {player:vPlayer, honours:vHonours, home:vHome, login:vLogin, setup:vSetup, openers:vOpeners, score:vScore, card:vCard, awards:vAwards, vote:vVote, admin:vAdmin}[V] || vHome;
   $app.innerHTML = f();
   paintStrip(); paintSave();
-  Object.entries(keep).forEach(([id, top]) => { const el = document.getElementById(id); if (el) el.scrollTop = top; }); if (Math.abs(window.scrollY - wy) > 2 && V === 'setup') window.scrollTo(0, wy);
+  Object.entries(keep).forEach(([id, top]) => { const el = document.getElementById(id); if (el) el.scrollTop = top; }); if (Math.abs(window.scrollY - wy) > 2 && (V === 'setup' || (V === 'honours' && UI.htab === 'odds'))) window.scrollTo(0, wy);
   if (UI.focus) { const el = document.getElementById(UI.focus); if (el) el.focus(); UI.focus = null; }
   if (document.getElementById('qr')) drawQr();
 }
@@ -623,6 +623,61 @@ function vVote(){
 
 
 /* ---- honour's board ---- */
+/* ---------------- Team Picker: player ratings and win odds ----------------
+   Each match, every player's Player of the Match points (without the one-off bonuses like
+   personal bests) are divided by the average for everyone who played that day, so 1.00 is an
+   average player whatever the format. A player's rating is the average of those, with recent
+   years counting more (each year back counts 85%), and pulled towards 0.85 by two
+   "imaginary" average-ish matches so a player with only one or two games can't look like a superstar.
+   Team strength = average rating × the bigger side's size (a short side has someone bat twice).
+   Win chance = 1 / (1 + e^(−0.7 × difference in strength)). */
+const RATE = {decay: 0.85, k: 2, prior: 0.85, scale: 0.7};
+let RCACHE = null;
+function playerRatings(){
+  const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
+  const key = done.map(m=>m.id+':'+(m.updatedAt||0)).join('|');
+  if (RCACHE && RCACHE.key === key) return RCACHE.R;
+  const now = Math.max(new Date().getFullYear(), ...done.map(m=>+m.year||0)), acc = {};
+  done.forEach(m => withMatch(m, () => {
+    const imp = impact(m, {extras:false}); if (!imp) return;
+    const all = [...m.teams.Green, ...m.teams.Blue], pts = {}; all.forEach(n => pts[n] = 0);
+    imp.ranked.forEach(x => { if (x.name in pts) pts[x.name] = x.pts; });
+    const mean = all.reduce((a,n)=>a+pts[n],0) / all.length || 1, w = Math.pow(RATE.decay, now - (+m.year||now));
+    const runs = {}, inns = {}, wk = {};
+    m.innings.forEach(inn => innFigures(inn).bat.forEach(b => { runs[b.name] = (runs[b.name]||0) + b.runs; inns[b.name] = (inns[b.name]||0) + 1;
+      if (b.out && b.out.bowler && !['Run out','Unknown'].includes(b.out.how)) wk[b.out.bowler] = (wk[b.out.bowler]||0) + 1; }));
+    all.forEach(n => { const a = acc[n] = acc[n] || {s:0, w:0, g:0, runs:0, inns:0, wk:0, last:0};
+      a.s += w * pts[n] / mean; a.w += w; a.g++; a.runs += runs[n]||0; a.inns += inns[n]||0; a.wk += wk[n]||0; a.last = Math.max(a.last, +m.year||0); });
+  }));
+  const R = {};
+  Object.entries(acc).forEach(([n,a]) => R[n] = {r: (a.s + RATE.k*RATE.prior) / (a.w + RATE.k), g: a.g, avg: a.inns ? a.runs/a.inns : 0, wpm: a.wk/a.g, last: a.last});
+  RCACHE = {key, R}; return R;
+}
+const ratingOf = (R, n) => R[n] ? R[n].r : RATE.prior;
+function mockOdds(R, G, B){
+  if (!G.length || !B.length) return null;
+  const size = Math.max(G.length, B.length), str = t => t.reduce((a,n)=>a+ratingOf(R,n),0) / t.length * size;
+  const sg = str(G), sb = str(B), pg = 1 / (1 + Math.exp(-RATE.scale * (sg - sb)));
+  return {sg, sb, pg, pb: 1 - pg};
+}
+function evenTeams(R, names, cur){
+  // try every split (sides differ by at most one player) and keep the closest; ties keep more players where they were
+  const n = names.length; if (n < 2 || n > 22) return null;
+  const r = names.map(x => ratingOf(R, x)), lo = Math.floor(n/2), hi = Math.ceil(n/2);
+  let best = null;
+  for (let mask = 0; mask < (1 << (n-1)); mask++) {   // last player fixed on Blue to halve the work
+    let c = 0; for (let i = 0; i < n-1; i++) if (mask >> i & 1) c++;
+    if (c !== lo && c !== hi) continue;
+    const G = [], B = []; names.forEach((x,i) => (i < n-1 && (mask >> i & 1) ? G : B).push(x));
+    const o = mockOdds(R, G, B), gap = Math.abs(o.pg - 0.5);
+    const moves = names.filter(x => cur[x] && cur[x] !== (G.includes(x) ? 'Green' : 'Blue')).length;
+    const flip = names.length - moves; // the same split with colours swapped
+    const mv = Math.min(moves, flip), swap = flip < moves;
+    if (!best || gap < best.gap - 1e-9 || (Math.abs(gap - best.gap) < 1e-9 && mv < best.mv)) best = {gap, mv, G: swap ? B : G, B: swap ? G : B};
+  }
+  return best;
+}
+
 function honoursData(){
   const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
   const H = {pom:{}, pts:{}, apps:{}, tons:{}, fifties:{}, thirties:{}, ducks:{}, three:{}, six:{}, games:{}, inns:{}, wk:{}, pairs:{}, scores:[], two:{}, defend:{}};
@@ -773,6 +828,42 @@ function vHonours(){
         ${rows.map((x,i)=>`<tr><td class="tnum muted">${i+1}</td><td><span class="teamtag ${x.r.winner}">${x.r.winner}</span></td><td>${esc(resultText(x.r))}</td><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td></tr>`).join('')}</tbody></table></div></div>`; }
     body = `<div class="tabs subtabs">${ST('t_sum','Green v Blue')}${ST('t_high','Highest Innings')}${ST('t_low','Lowest Innings')}${ST('t_first','Highest 1st Innings')}${ST('t_target','Highest Targets Set')}${ST('t_wins','Biggest Wins')}</div>${inner}`;
   }
+  if (tab === 'odds') {
+    const R = playerRatings(), mk = UI.mk = UI.mk || {pick: lsGet('mock_pick') || {}, newp: lsGet('mock_newp') || [], q: ''};
+    const all = [...players.map(p=>p.name), ...mk.newp];
+    const G = all.filter(n=>mk.pick[n]==='Green'), B = all.filter(n=>mk.pick[n]==='Blue'), o = mockOdds(R, G, B);
+    const pct = v => Math.round(Math.min(.99, Math.max(.01, v)) * 100), price = v => '$' + (1 / Math.min(.99, Math.max(.01, v))).toFixed(2);
+    const rt = n => Math.round(ratingOf(R, n) * 100);
+    const side = t => { const l = (t==='Green'?G:B).slice().sort((a,b)=>ratingOf(R,b)-ratingOf(R,a));
+      const bat = l.reduce((a,n)=>a+(R[n]?R[n].avg:0),0), wk = l.reduce((a,n)=>a+(R[n]?R[n].wpm:0),0);
+      return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'}</span></h2>${o?`<b class="tnum">${pct(t==='Green'?o.pg:o.pb)}%</b>`:''}</div>
+        ${l.length ? `<div class="tablewrap"><table class="mk"><thead><tr><th>Player</th><th class="n">Rating</th><th class="n">Bat avg</th><th class="n">Wkts/ match</th><th class="n hm">Matches</th></tr></thead><tbody>
+        ${l.map(n=>`<tr><td>${R[n]?pLink(n):esc(n)+' <span class="pill debut">New</span>'}</td><td class="n"><b>${rt(n)}</b></td><td class="n">${R[n]?R[n].avg.toFixed(1):'–'}</td><td class="n">${R[n]?R[n].wpm.toFixed(1):'–'}</td><td class="n hm">${R[n]?R[n].g:0}</td></tr>`).join('')}
+        <tr><td class="muted small">Team total</td><td class="n"><b>${Math.round(l.reduce((a,n)=>a+rt(n),0))}</b></td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="hm"></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
+    const q = (mk.q||'').toLowerCase(), shown = all.filter(n => !q || n.toLowerCase().includes(q));
+    body = `<div class="card"><h2>Team Picker</h2><p class="muted small">Pick two hypothetical sides and see each team’s chance of winning, based on every player’s record in past matches.</p>
+      ${o ? `<div class="oddsbox"><div class="oddsrow"><div><span class="teamtag Green">Green</span><div class="oddsbig tnum">${pct(o.pg)}%</div><div class="muted small">${price(o.pg)}</div></div>
+        <div class="oddsmid muted small">${Math.abs(o.pg-.5) < .03 ? 'Dead even' : (o.pg > .5 ? 'Green' : 'Blue') + ' favourites'}</div>
+        <div style="text-align:right"><span class="teamtag Blue">Blue</span><div class="oddsbig tnum">${pct(o.pb)}%</div><div class="muted small">${price(o.pb)}</div></div></div>
+        <div class="oddsbar"><span class="g" style="width:${(o.pg*100).toFixed(1)}%"></span><span class="b"></span></div>
+        ${G.length !== B.length ? `<p class="muted small">Uneven sides: the formula assumes someone on the smaller side bats twice.</p>` : ''}</div>`
+        : '<p class="muted">Put at least one player on each side to see the odds.</p>'}
+      <div class="row" style="flex-wrap:wrap;gap:8px;margin-top:10px"><button data-act="mkeven" ${G.length+B.length<2?'disabled':''}>Make even teams</button><button data-act="mkswap" ${G.length+B.length?'':'disabled'}>Swap sides</button><button data-act="mkclear" ${G.length+B.length+mk.newp.length?'':'disabled'}>Clear</button></div>
+      ${UI.mkmsg ? `<p class="muted small">${esc(UI.mkmsg)}</p>` : ''}</div>
+      <div class="teams2">${side('Green')}${side('Blue')}</div>
+      <div class="card"><div class="row spread"><h2>Players</h2><span class="muted small">Tap Green or Blue next to each player</span></div>
+        <div class="row"><input type="text" id="mk-q" placeholder="Search players" value="${esc(mk.q||'')}" style="flex:1"></div>
+        <div class="listscroll" id="mk-list"><div class="picklist">${shown.map(n=>`<div class="prow ${mk.pick[n]||''}"><span class="muted tnum small pnum">${R[n]?rt(n):'New'}</span><span class="pname">${esc(n)}</span>
+          <div class="seg"><button class="Green ${mk.pick[n]==='Green'?'on':''}" data-act="mkpick" data-n="${esc(n)}" data-t="Green" aria-label="${esc(n)} to Green">Green</button><button class="Blue ${mk.pick[n]==='Blue'?'on':''}" data-act="mkpick" data-n="${esc(n)}" data-t="Blue" aria-label="${esc(n)} to Blue">Blue</button></div></div>`).join('') || '<span class="muted">No players match that search.</span>'}</div></div>
+        <div class="row"><input type="text" id="mk-new" placeholder="Someone new, e.g. A. Smith" style="flex:1"><button data-act="mkaddp">Add newcomer</button></div>
+        <span class="muted small">The number beside each name is their rating: 100 is an average player on the day. Newcomers start at ${Math.round(RATE.prior*100)}.</span></div>
+      <details class="card"><summary><b>How the odds are worked out</b></summary><div class="small">
+        <p><b>1. Rate every player.</b> For each past match, a player’s Player of the Match points (runs, wickets and catches, without the one-off bonuses like personal bests) are compared with the average for everyone who played that day. 100 means an average performance; 200 means twice the average. This makes a 2-innings year fair against a 4-innings year.</p>
+        <p><b>2. Recent form counts more.</b> Each year further back counts 85% as much as the one after it. Every player is also given two “imaginary” matches at ${Math.round(RATE.prior*100)}, so someone with one great game doesn’t look like a superstar, and a newcomer starts at ${Math.round(RATE.prior*100)}.</p>
+        <p><b>3. Add up each side.</b> Team strength is the average rating multiplied by the bigger side’s size, so a short side isn’t punished twice (someone bats twice).</p>
+        <p><b>4. Turn the gap into odds.</b> Win chance = 1 ÷ (1 + e<sup>−0.7 × gap</sup>), where the gap is the difference in team strength (100 rating = 1.0). An even gap is 50/50; the best six against the weakest six would be about 94/6. The prices are fair odds with no bookie margin.</p>
+        <p class="muted">Backyard cricket is unpredictable: when these ratings are worked out using only the matches before each game, they’ve picked the winner a bit more often than a coin toss. Treat it as bragging rights, not a sure thing.</p></div></details>`;
+  }
   if (tab === 'win') {
     const rows = Object.entries(H.games).map(([n,l]) => { let w = 0, t = 0;
       l.forEach(m => withMatch(m, () => { const tm = m.teams.Green.includes(n) ? 'Green' : 'Blue', r = result().winner; if (r === 'Tie') t++; else if (r === tm) w++; }));
@@ -799,7 +890,7 @@ function vHonours(){
   }
   return `${topbar('Honour’s Board', `${done.length} matches`)}
   <div class="row"><button data-act="exportall">Download every match (spreadsheet)</button><span class="muted small">A full backup of every scorecard, in one spreadsheet.</span></div>
-  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('win','Win %')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
+  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('win','Win %')}${T('odds','Team Picker')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
   ${body}
   ${tab === 'pom' || tab === 'points' ? `<div class="card"><h3>How Player of the Match is worked out</h3><p class="muted small">1 point per run, plus a bonus for a big share of the innings (smaller in short innings), 10 for a fifty and 15 more for a hundred. 20 per wicket, plus 2 for a top-three batter and 5 for one already on 30+. 4 per catch or stumping and 8 per run out, plus 2 if the batter had made 30+. A top-three batter making 30+ earns 5 extra (top-order bonuses count from 2024). Bonuses for a new personal best (once a player has two previous matches), a lone hand (30+ when no one else got near), a best-ever bowling haul, taking most of an innings’ wickets, and the top score in the innings that set up the win. Final-innings efforts count up to 1.5 times in a close match. A losing player only wins if they’re 50% clear of everyone on the winning side, or 15% clear in a close match.</p></div>` : ''}`;
 }
@@ -1001,6 +1092,18 @@ document.addEventListener('click', e => {
     case 'backplayer': { const p = UI.fromPlayer; V = p.V; M = p.M; UI = p.UI; break; }
     case 'pback': { const p = UI.prev; if (p) { V = p.V; M = p.M; UI = p.UI; } else V = 'home'; break; }
     case 'pbar': UI.pbar = UI.pbar == t.dataset.y ? null : t.dataset.y; break;
+    case 'mkpick': { const mk = UI.mk, n = t.dataset.n; if (mk.pick[n] === t.dataset.t) delete mk.pick[n]; else mk.pick[n] = t.dataset.t; lsSet('mock_pick', mk.pick); UI.mkmsg = ''; break; }
+    case 'mkclear': UI.mk.pick = {}; UI.mk.newp = []; lsSet('mock_pick', {}); lsSet('mock_newp', []); UI.mkmsg = ''; break;
+    case 'mkswap': { const mk = UI.mk; Object.keys(mk.pick).forEach(n => mk.pick[n] = other(mk.pick[n])); lsSet('mock_pick', mk.pick); UI.mkmsg = ''; break; }
+    case 'mkeven': { const mk = UI.mk, names = Object.keys(mk.pick); const e = evenTeams(playerRatings(), names, mk.pick);
+      if (!e) { UI.mkmsg = 'Pick between 2 and 22 players first.'; break; }
+      const moved = names.filter(n => mk.pick[n] !== (e.G.includes(n) ? 'Green' : 'Blue')).length;
+      mk.pick = {}; e.G.forEach(n => mk.pick[n] = 'Green'); e.B.forEach(n => mk.pick[n] = 'Blue'); lsSet('mock_pick', mk.pick);
+      UI.mkmsg = moved ? `Shuffled the ${names.length} picked players into the closest split (${moved} moved).` : 'These sides are already as even as they can be.'; break; }
+    case 'mkaddp': { const el = document.getElementById('mk-new'), mk = UI.mk, n = (el.value||'').trim().replace(/\s+/g,' ');
+      if (!n) { UI.mkmsg = 'Type the newcomer’s name first.'; break; }
+      if (players.some(p=>p.name.toLowerCase()===n.toLowerCase()) || mk.newp.some(p=>p.toLowerCase()===n.toLowerCase())) { UI.mkmsg = `${n} is already on the list.`; break; }
+      mk.newp.push(n); lsSet('mock_newp', mk.newp); UI.mkmsg = ''; UI.focus = 'mk-new'; break; }
     case 'htab': UI.htab = t.dataset.k; UI.hsub = null; break;
     case 'hsub': UI.hsub = t.dataset.k; break;
     case 'openaward': case 'openmatch': { const fromPlayer = V === 'player' ? {V, M, UI} : null; const ht = UI.htab, hs = UI.hsub, dp = UI.dplayer; openMatch(t.dataset.id); if (fromPlayer) { UI.fromPlayer = fromPlayer; if (t.dataset.inn) { const [tm, no] = t.dataset.inn.split('|'); const k = M.innings.findIndex(i => i.team === tm && String(i.no) === no); if (k >= 0) UI.tab = k; } break; } UI.fromHon = ht || 'heritage'; UI.fromSub = hs; UI.fromDp = dp; if (a === 'openaward') V = 'awards'; if (t.dataset.inn) { const [tm, no] = t.dataset.inn.split('|'); const k = M.innings.findIndex(i => i.team === tm && String(i.no) === no); if (k >= 0) UI.tab = k; } break; }
@@ -1060,7 +1163,8 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 's-q') { UI.s.q = t.value; render(); const el = document.getElementById('s-q'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  if (t.id === 'mk-q') { UI.mk.q = t.value; render(); const el = document.getElementById('mk-q'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  else if (t.id === 's-q') { UI.s.q = t.value; render(); const el = document.getElementById('s-q'); el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   else if (t.dataset && t.dataset.li != null && D) { const l = D.lines[+t.dataset.li]; const v = t.value; l[t.dataset.k] = v === '' ? (t.dataset.k==='balls'?null:0) : Math.max(0, parseInt(v,10)||0); persistLocal(); paintStrip(); }
 });
 document.addEventListener('keydown', e => {

@@ -83,6 +83,16 @@ label.field>*{color:var(--ink)}
 .seg button+button{border-left:1px solid var(--line)}
 .seg button.on.Green{background:var(--green);color:#fff}
 .seg button.on.Blue{background:var(--blue);color:#fff}
+.mk td:first-child{white-space:nowrap}
+.mk th{white-space:normal}
+@media (max-width:600px){.mk .hm{display:none}.mk th,.mk td{padding-left:6px;padding-right:6px}}
+.oddsbox{margin-top:8px}
+.oddsrow{display:grid;grid-template-columns:1fr auto 1fr;align-items:end;gap:10px}
+.oddsbig{font-family:var(--display);font-weight:800;font-size:2.6rem;line-height:1}
+.oddsmid{text-align:center;padding-bottom:6px}
+.oddsbar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:10px 0 4px;background:var(--blue)}
+.oddsbar .g{background:var(--green);border-right:2px solid var(--surface)}
+.oddsbar .b{flex:1}
 .teams2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
 .teambox{border-radius:12px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
 .teambox.Green{background:var(--green-soft)} .teambox.Blue{background:var(--blue-soft)}
@@ -235,6 +245,6 @@ table.kv td{padding:6px 4px}
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-<script src="app.js?v=39"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>
