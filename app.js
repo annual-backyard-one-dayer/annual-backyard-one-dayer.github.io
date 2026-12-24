@@ -773,6 +773,14 @@ function vHonours(){
         ${rows.map((x,i)=>`<tr><td class="tnum muted">${i+1}</td><td><span class="teamtag ${x.r.winner}">${x.r.winner}</span></td><td>${esc(resultText(x.r))}</td><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td></tr>`).join('')}</tbody></table></div></div>`; }
     body = `<div class="tabs subtabs">${ST('t_sum','Green v Blue')}${ST('t_high','Highest Innings')}${ST('t_low','Lowest Innings')}${ST('t_first','Highest 1st Innings')}${ST('t_target','Highest Targets Set')}${ST('t_wins','Biggest Wins')}</div>${inner}`;
   }
+  if (tab === 'win') {
+    const rows = Object.entries(H.games).map(([n,l]) => { let w = 0, t = 0;
+      l.forEach(m => withMatch(m, () => { const tm = m.teams.Green.includes(n) ? 'Green' : 'Blue', r = result().winner; if (r === 'Tie') t++; else if (r === tm) w++; }));
+      return {n, p:l.length, w, t, l:l.length - w - t, pct: w / l.length}; }).filter(r => r.p >= 3).sort((a,b)=>b.pct-a.pct || b.p-a.p || a.n.localeCompare(b.n));
+    const rk = rankCells(rows, r => r.pct.toFixed(4));
+    body = `<div class="card"><h2>Best Win %</h2><p class="muted small">Share of matches won. Minimum 3 matches.</p><div class="tablewrap"><table><thead><tr><th>#</th><th>Player</th><th class="n">Win %</th><th class="n">Played</th><th class="n">Won</th><th class="n">Lost</th>${rows.some(r=>r.t)?'<th class="n">Tied</th>':''}</tr></thead><tbody>
+      ${rows.map((r,i)=>`<tr><td class="tnum muted">${rk[i]}</td><td>${pLink(r.n)}</td><td class="n"><b>${Math.round(r.pct*100)}%</b></td><td class="n">${r.p}</td><td class="n">${r.w}</td><td class="n">${r.l}</td>${rows.some(x=>x.t)?`<td class="n">${r.t}</td>`:''}</tr>`).join('')}</tbody></table></div></div>`;
+  }
   if (tab === 'heritage') {
     body = `<div class="card"><h2>Heritage Numbers</h2><p class="muted small">Every player in order of debut.</p><div class="tablewrap"><table><thead><tr><th>No.</th><th>Player</th><th class="n">Debut</th><th class="n">Matches</th></tr></thead><tbody>
       ${players.map((p,i)=>`<tr><td class="tnum muted">${i+1}</td><td>${pLink(p.name)}</td><td class="n">${esc(p.debut||'')}</td><td class="n">${H.apps[p.name]||0}</td></tr>`).join('')}</tbody></table></div></div>`;
@@ -791,7 +799,7 @@ function vHonours(){
   }
   return `${topbar('Honour’s Board', `${done.length} matches`)}
   <div class="row"><button data-act="exportall">Download every match (spreadsheet)</button><span class="muted small">A full backup of every scorecard, in one spreadsheet.</span></div>
-  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
+  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('win','Win %')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
   ${body}
   ${tab === 'pom' || tab === 'points' ? `<div class="card"><h3>How Player of the Match is worked out</h3><p class="muted small">1 point per run, plus a bonus for a big share of the innings (smaller in short innings), 10 for a fifty and 15 more for a hundred. 20 per wicket, plus 2 for a top-three batter and 5 for one already on 30+. 4 per catch or stumping and 8 per run out, plus 2 if the batter had made 30+. A top-three batter making 30+ earns 5 extra (top-order bonuses count from 2024). Bonuses for a new personal best (once a player has two previous matches), a lone hand (30+ when no one else got near), a best-ever bowling haul, taking most of an innings’ wickets, and the top score in the innings that set up the win. Final-innings efforts count up to 1.5 times in a close match. A losing player only wins if they’re 50% clear of everyone on the winning side, or 15% clear in a close match.</p></div>` : ''}`;
 }
