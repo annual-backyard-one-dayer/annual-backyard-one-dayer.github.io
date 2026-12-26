@@ -766,6 +766,60 @@ function funFacts(){
   if (streak) add('Loyalty and jinxes', `${P(streak.n)} won the first ${streak.k} matches they played.`);
   const noMax = Object.keys(nos).sort((a,b)=>nos[b]-nos[a])[0];
   if (noMax) add('Loyalty and jinxes', `${P(noMax)} has the most not outs: <b>${nos[noMax]}</b> in ${ins[noMax]} innings.`);
+  // ---------- deeper patterns ----------
+  const other = t => t === 'Green' ? 'Blue' : 'Green', inT = (m, n) => m.teams.Green.includes(n) ? 'Green' : m.teams.Blue.includes(n) ? 'Blue' : null;
+  const wonBy = (m, n) => res[m.id].winner === inT(m, n);
+  const IN = []; ms.forEach(m => withMatch(m, () => m.innings.forEach(inn => { const f = innFigures(inn), wk = {}, ct = {};
+    f.bat.forEach(b => { if (!b.out) return; if (b.out.bowler && !['Run out','Unknown'].includes(b.out.how)) wk[b.out.bowler] = (wk[b.out.bowler]||0) + 1;
+      if (b.out.fielder && b.out.how !== 'Caught & bowled' && ['Caught','Stumped','Run out'].includes(b.out.how)) ct[b.out.fielder] = (ct[b.out.fielder]||0) + 1; });
+    IN.push({m, team: inn.team, no: inn.no, runs: f.runs, bat: f.bat, wk, ct}); })));
+  const W2 = 'Whenever…';
+  // bowler: 2+ wickets in an innings -> match result
+  const bowlers = [...new Set(IN.flatMap(i => Object.keys(i.wk)))];
+  bowlers.forEach(n => { const hm = ms.filter(m => IN.some(i => i.m === m && (i.wk[n]||0) >= 2)); if (hm.length < 3) return;
+    const w = hm.filter(m => wonBy(m, n)).length, rest = ms.filter(m => inT(m, n) && !hm.includes(m)), rw = rest.filter(m => wonBy(m, n)).length;
+    if (w === hm.length) add(W2, `Whenever ${P(n)} takes <b>2 or more wickets in an innings, his side wins</b>: ${w} from ${w} (${list(hm.map(yr))}).${rest.length >= 2 && rw === 0 ? ` In his other ${rest.length} matches they’ve lost every time.` : ''}`);
+    else if (w === 0) add(W2, `Whenever ${P(n)} takes 2 or more wickets in an innings, his side has <b>lost</b>: 0 from ${hm.length}.`); });
+  const ceil = bowlers.map(n => { const l = IN.filter(i => (i.wk[n]||0) >= 2); return {n, k: l.length, mx: l.length ? Math.max(...l.map(i=>i.runs)) : 0, av: l.reduce((a,i)=>a+i.runs,0)/(l.length||1)}; }).filter(x => x.k >= 6).sort((a,b)=>a.mx-b.mx)[0];
+  if (ceil) add(W2, `When ${P(ceil.n)} takes 2 or more wickets in an innings, the batting side has <b>never passed ${ceil.mx}</b>. He’s done it ${ceil.k} times and they’ve averaged just ${Math.round(ceil.av)}.`);
+  // batter: X+ in an innings -> always won
+  const batters = [...new Set(IN.flatMap(i => i.bat.map(b => b.name)))];
+  batters.forEach(n => { for (const t of [50,40,30,20]) { const l = IN.filter(i => i.bat.some(b => b.name === n && b.runs >= t)); if (l.length < 3) continue;
+    const w = l.filter(i => res[i.m.id].winner === i.team).length; if (w !== l.length) continue;
+    const yrs = [...new Set(l.map(i => yr(i.m)))];
+    add(W2, yrs.length === 1 ? `${P(n)} made <b>${t} or more in all ${l.length} innings</b> he batted in ${yrs[0]}, and his side won.` : `Whenever ${P(n)} makes <b>${t} or more in an innings, his side wins</b>: ${w} from ${w} (${list(yrs)}).`); break; } });
+  // batter: under X for the day -> always lost (only where scoring more has won at least once)
+  batters.forEach(n => { const day = ms.filter(m => inT(m, n)).map(m => ({m, r: IN.filter(i => i.m === m).reduce((a,i)=>a+i.bat.filter(b=>b.name===n).reduce((x,b)=>x+b.runs,0),0)}));
+    for (const t of [50,40,30,20,10]) { const u = day.filter(d => d.r < t), o = day.filter(d => d.r >= t); if (u.length < 3 || o.length < 3) continue;
+      if (u.every(d => !wonBy(d.m, n)) && o.filter(d => wonBy(d.m, n)).length / o.length >= .4) { add(W2, `Whenever ${P(n)} has scored <b>under ${t} for the day, his side has lost</b>: ${u.length} out of ${u.length}. When he gets ${t}+ they’ve won ${o.filter(d=>wonBy(d.m,n)).length} of ${o.length}.`); break; } } });
+  // first innings
+  const FI = 'First innings means nothing';
+  const fl = ms.map(m => { const f = IN.filter(i => i.m === m && i.no === 1); if (f.length !== 2 || f[0].runs === f[1].runs) return null; const ld = f[0].runs > f[1].runs ? f[0] : f[1], tr = ld === f[0] ? f[1] : f[0]; return {m, lead: ld.team, by: ld.runs - tr.runs, won: res[m.id].winner === ld.team}; }).filter(Boolean);
+  const flw = fl.filter(x => x.won).length;
+  if (fl.length >= 4 && flw / fl.length < .5) add(FI, `The team that leads after the first innings has won <b>only ${flw} of ${fl.length}</b> matches. Leading early is practically a curse.`);
+  const comeback = fl.filter(x => !x.won && res[x.m.id].winner !== 'Tie').sort((a,b)=>b.by-a.by)[0];
+  if (comeback) add(FI, `Biggest comeback: in ${yr(comeback.m)} ${other(comeback.lead)} trailed by <b>${comeback.by}</b> after the first innings and won${res[comeback.m.id].wkts ? ` by ${plural(res[comeback.m.id].wkts,'wicket')}` : ` by ${plural(res[comeback.m.id].margin,'run')}`}.`);
+  const lowW = ms.map(m => IN.filter(i => i.m === m).sort((a,b)=>a.runs-b.runs)[0]).filter(i => res[i.m.id].winner === i.team);
+  if (lowW.length) { const ex = lowW.filter(i => i.runs < 20).sort((a,b)=>a.runs-b.runs);
+    add(FI, `The team with the lowest innings of the day has still won <b>${plural(lowW.length,'time')}</b>.${ex.length ? ' ' + list(ex.map(i => `${i.team} were all out for <b>${i.runs}</b> in ${yr(i.m)}`)) + (ex.length === 1 ? ' and still won.' : ', and both still won.').replace(', and both still won.', ex.length > 2 ? ', and all still won.' : ', and both still won.') : ''}`); }
+  const tops = ms.map(m => { const per = {}; IN.filter(i => i.m === m).forEach(i => i.bat.forEach(b => per[b.name] = (per[b.name]||0) + b.runs)); const [n, r] = Object.entries(per).sort((a,b)=>b[1]-a[1])[0]; return {m, n, r, won: wonBy(m, n)}; });
+  const tl2 = tops.filter(x => !x.won); if (tl2.length >= ms.length / 3) { const big = tl2.sort((a,b)=>b.r-a.r).slice(0,2);
+    add(FI, `The day’s top run-scorer has been on the <b>losing side ${tl2.length} times in ${ms.length}</b>. Biggest hard-luck days: ${list(big.map(x => `${P(x.n)} ${x.r} (${yr(x.m)})`))}.`); }
+  // odd couples
+  const OC = 'Odd couples', ppl = Object.keys(G);
+  for (let i = 0; i < ppl.length; i++) for (let j = i+1; j < ppl.length; j++) { const a = ppl[i], b = ppl[j];
+    const tog = ms.filter(m => inT(m, a) && inT(m, a) === inT(m, b)), w = tog.filter(m => wonBy(m, a)).length;
+    if (tog.length >= 4 && w === 0) add(OC, `${P(a)} and ${P(b)} have played on the same side ${tog.length} times and <b>lost all ${tog.length}</b>.`);
+    if (tog.length >= 4 && w === tog.length && !(W[a] === G[a] || W[b] === G[b])) add(OC, `${P(a)} and ${P(b)} have played on the same side ${tog.length} times and <b>won all ${tog.length}</b>.`); }
+  ['Green','Blue'].forEach(t => ppl.forEach(n => { const wi = ms.filter(m => m.teams[t].includes(n)), wo = ms.filter(m => !m.teams[t].includes(n)); if (wi.length < 3 || wo.length < 3) return;
+    const a = wi.filter(m => res[m.id].winner === t).length, b = wo.filter(m => res[m.id].winner === t).length;
+    if (Math.abs(a/wi.length - b/wo.length) >= .45) add(OC, `${t} have won <b>${a} of ${wi.length}</b> with ${P(n)} and ${b} of ${wo.length} without.`); }));
+  const un = ms.filter(m => m.teams.Green.length !== m.teams.Blue.length);
+  if (un.length >= 2) { const sw = un.filter(m => res[m.id].winner === (m.teams.Green.length < m.teams.Blue.length ? 'Green' : 'Blue')).length;
+    add(OC, `The bigger-team myth: there have been ${plural(un.length,'match','matches')} with uneven sides, and the <b>smaller team won ${sw}</b>${sw ? ` (${list(un.filter(m => res[m.id].winner === (m.teams.Green.length < m.teams.Blue.length ? 'Green' : 'Blue')).map(yr))})` : ''}.`); }
+  const cs = []; IN.forEach(i => Object.entries(i.ct).forEach(([n, v]) => cs.push({n, v, m: i.m}))); cs.sort((a,b)=>b.v-a.v);
+  if (cs.length && cs[0].v >= 3) { const next = cs.filter(x => x.v >= 3 && x !== cs[0]);
+    add(OC, `Safest hands: ${P(cs[0].n)} took <b>${cs[0].v} catches in one innings</b> in ${yr(cs[0].m)}, the most ever.${next.length ? ` The only other ${next.length===1?'player':'players'} with 3 or more: ${list(next.map(x=>`${P(x.n)} (${x.v}, ${yr(x.m)})`))}.` : ''}`); }
   FCACHE = {key, F}; return F;
 }
 
