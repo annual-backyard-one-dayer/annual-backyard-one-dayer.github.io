@@ -241,8 +241,9 @@ function paintStrip(){
 }
 
 /* ---------------- views ---------------- */
-/* Keep the scorer's screen awake on match day: until 4pm (laptop's own clock) on 27 Dec 2026, then normal again. */
-const WAKE_UNTIL = new Date(2026, 11, 27, 16, 0, 0);
+/* Keep the scorer's screen awake on match day: until 4pm Brisbane time (UTC+10, no daylight saving) on 27 Dec 2026,
+   which is 6am on 27 Dec in England, whatever clock the laptop is set to. Then normal again. */
+const WAKE_UNTIL = new Date(Date.UTC(2026, 11, 27, 6, 0, 0));
 let wakeLock = null, wakeBusy = false;
 async function keepAwake(){
   const want = canWrite && Date.now() < WAKE_UNTIL.getTime() && document.visibilityState === 'visible' && 'wakeLock' in navigator;
