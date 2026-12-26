@@ -241,7 +241,20 @@ function paintStrip(){
 }
 
 /* ---------------- views ---------------- */
+/* Keep the scorer's screen awake on match day: until 4pm (laptop's own clock) on 27 Dec 2026, then normal again. */
+const WAKE_UNTIL = new Date(2026, 11, 27, 16, 0, 0);
+let wakeLock = null, wakeBusy = false;
+async function keepAwake(){
+  const want = canWrite && Date.now() < WAKE_UNTIL.getTime() && document.visibilityState === 'visible' && 'wakeLock' in navigator;
+  if (!want) { if (wakeLock) { try { await wakeLock.release(); } catch(e) {} wakeLock = null; } return; }
+  if (wakeLock || wakeBusy) return; wakeBusy = true;
+  try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); } catch(e) {}
+  wakeBusy = false;
+}
+document.addEventListener('visibilitychange', keepAwake);
+setInterval(keepAwake, 60000);
 function render(){
+  keepAwake();
   const keep = {}; document.querySelectorAll('.listscroll[id]').forEach(el => keep[el.id] = el.scrollTop); const wy = window.scrollY;
   const f = {player:vPlayer, honours:vHonours, home:vHome, login:vLogin, setup:vSetup, openers:vOpeners, score:vScore, card:vCard, awards:vAwards, vote:vVote, admin:vAdmin}[V] || vHome;
   $app.innerHTML = f();
