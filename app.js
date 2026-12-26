@@ -633,11 +633,13 @@ function vVote(){
    Win chance = 1 / (1 + e^(−0.7 × difference in strength)). */
 const RATE = {decay: 0.85, k: 2, prior: 0.85, scale: 0.7};
 let RCACHE = null;
-function playerRatings(){
-  const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
-  const key = done.map(m=>m.id+':'+(m.updatedAt||0)).join('|');
-  if (RCACHE && RCACHE.key === key) return RCACHE.R;
-  const now = Math.max(new Date().getFullYear(), ...done.map(m=>+m.year||0)), acc = {};
+function playerRatings(before){
+  let done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
+  if (before) done = done.filter(m => (+m.matchNo) < (+before.matchNo));
+  const key = (before ? before.id + '<' : '') + done.map(m=>m.id+':'+(m.updatedAt||0)).join('|');
+  RCACHE = RCACHE || {};
+  if (RCACHE[key]) return RCACHE[key];
+  const now = before ? (+before.year) : Math.max(new Date().getFullYear(), ...done.map(m=>+m.year||0)), acc = {};
   done.forEach(m => withMatch(m, () => {
     const imp = impact(m, {extras:false}); if (!imp) return;
     const all = [...m.teams.Green, ...m.teams.Blue], pts = {}; all.forEach(n => pts[n] = 0);
@@ -651,7 +653,13 @@ function playerRatings(){
   }));
   const R = {};
   Object.entries(acc).forEach(([n,a]) => R[n] = {r: (a.s + RATE.k*RATE.prior) / (a.w + RATE.k), g: a.g, avg: a.inns ? a.runs/a.inns : 0, wpm: a.wk/a.g, last: a.last});
-  RCACHE = {key, R}; return R;
+  RCACHE[key] = R; return R;
+}
+function pastOdds(){
+  const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
+  return done.map(m => { const o = mockOdds(playerRatings(m), m.teams.Green, m.teams.Blue), r = withMatch(m, () => result());
+    const fav = Math.abs(o.pg - .5) < .03 ? null : (o.pg > .5 ? 'Green' : 'Blue');
+    return {m, o, r, fav, first: !done.some(x => (+x.matchNo) < (+m.matchNo))}; }).reverse();
 }
 const ratingOf = (R, n) => R[n] ? R[n].r : RATE.prior;
 function mockOdds(R, G, B){
@@ -861,7 +869,16 @@ function vHonours(){
         <p><b>2. Recent form counts more.</b> Each year further back counts 85% as much as the one after it. Every player is also given two “imaginary” matches at ${Math.round(RATE.prior*100)}, so someone with one great game doesn’t look like a superstar, and a newcomer starts at ${Math.round(RATE.prior*100)}.</p>
         <p><b>3. Add up each side.</b> Team strength is the average rating multiplied by the bigger side’s size, so a short side isn’t punished twice (someone bats twice).</p>
         <p><b>4. Turn the gap into odds.</b> Win chance = 1 ÷ (1 + e<sup>−0.7 × gap</sup>), where the gap is the difference in team strength (100 rating = 1.0). An even gap is 50/50; the best six against the weakest six would be about 94/6. The prices are fair odds with no bookie margin.</p>
-        <p class="muted">Backyard cricket is unpredictable: when these ratings are worked out using only the matches before each game, they’ve picked the winner a bit more often than a coin toss. Treat it as bragging rights, not a sure thing.</p></div></details>`;
+        <p class="muted">Backyard cricket is unpredictable: when these ratings are worked out using only the matches before each game, they’ve picked the winner a bit more often than a coin toss. Treat it as bragging rights, not a sure thing.</p></div></details>
+      ${(() => { const P = pastOdds(); if (!P.length) return ''; const called = P.filter(x => x.fav && x.r.winner !== 'Tie'), right = called.filter(x => x.fav === x.r.winner).length;
+        return `<div class="card"><h2>Pre-match odds, every year</h2><p class="muted small">What the formula would have given the actual sides before each match, using only the matches played before it. The favourite is in bold. Favourites have won ${right} of ${called.length}; 2014 has no earlier matches to go on. Tap a year to load those sides into the picker.</p>
+        <div class="tablewrap"><table><thead><tr><th>Year</th><th class="n"><span class="teamtag Green">Green</span></th><th class="n"><span class="teamtag Blue">Blue</span></th><th>Winner</th></tr></thead><tbody>
+        ${P.map(x => { const pc = (t, v) => x.first ? '–' : (x.fav === t ? `<b>${Math.round(v*100)}%</b>` : `<span class="muted">${Math.round(v*100)}%</span>`);
+          const up = !x.first && x.fav && x.r.winner !== 'Tie' && x.fav !== x.r.winner;
+          return `<tr><td><button class="namebtn" data-act="mkload" data-id="${esc(x.m.id)}">${esc(String(x.m.year))}</button></td>
+          <td class="n tnum">${pc('Green', x.o.pg)}</td><td class="n tnum">${pc('Blue', x.o.pb)}</td>
+          <td>${x.r.winner === 'Tie' ? 'Tie' : `<span class="teamtag ${x.r.winner}">${x.r.winner}</span>`}${up ? ' <span class="pill debut">Upset</span>' : ''}</td></tr>`; }).join('')}
+        </tbody></table></div></div>`; })()}`;
   }
   if (tab === 'win') {
     const rows = Object.entries(H.games).map(([n,l]) => { let w = 0, t = 0;
@@ -1092,6 +1109,9 @@ document.addEventListener('click', e => {
     case 'pback': { const p = UI.prev; if (p) { V = p.V; M = p.M; UI = p.UI; } else V = 'home'; break; }
     case 'pbar': UI.pbar = UI.pbar == t.dataset.y ? null : t.dataset.y; break;
     case 'mkpick': { const mk = UI.mk, n = t.dataset.n; if (mk.pick[n] === t.dataset.t) delete mk.pick[n]; else mk.pick[n] = t.dataset.t; lsSet('mock_pick', mk.pick); UI.mkmsg = ''; break; }
+    case 'mkload': { const m = (matches.find(x => x.id === t.dataset.id) || {}).full; if (!m) break; const mk = UI.mk; mk.pick = {};
+      m.teams.Green.forEach(n => mk.pick[n] = 'Green'); m.teams.Blue.forEach(n => mk.pick[n] = 'Blue'); lsSet('mock_pick', mk.pick);
+      UI.mkmsg = `Loaded the ${m.year} sides. These odds use everyone’s record now, not just before ${m.year}.`; window.scrollTo(0, 0); break; }
     case 'mkclear': UI.mk.pick = {}; UI.mk.newp = []; lsSet('mock_pick', {}); lsSet('mock_newp', []); UI.mkmsg = ''; break;
     case 'mkswap': { const mk = UI.mk; Object.keys(mk.pick).forEach(n => mk.pick[n] = other(mk.pick[n])); lsSet('mock_pick', mk.pick); UI.mkmsg = ''; break; }
     case 'mkeven': { const mk = UI.mk, names = Object.keys(mk.pick); const e = evenTeams(playerRatings(), names, mk.pick);
