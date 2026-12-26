@@ -278,6 +278,9 @@ function vHome(){
         <div class="tally-team"><div style="text-align:center"><div class="teamtag Blue" style="font-size:20px">Blue</div><div class="tnum tally" style="color:var(--blue)">${w.Blue}</div></div>${CAP('Blue','cap-lg')}</div>
       </div>${w.Tie?`<div class="muted small" style="text-align:center">${w.Tie} tied</div>`:''}
       <div class="row" style="justify-content:center"><button class="primary" data-act="view" data-v="honours">Honour’s Board</button></div></div>` : ''}
+  ${(() => { const F = funFacts(); if (!F.length) return ''; if (UI.dyk == null || UI.dyk >= F.length) UI.dyk = Math.floor(Math.random() * F.length); const f = F[UI.dyk];
+    return `<div class="card dyk"><div class="row spread"><div class="eyebrow">Did you know?</div><span class="muted small">${esc(f.cat)}</span></div><p class="dyk-text">${f.html}</p>
+      <div class="row spread"><button class="ghost" data-act="dyknext">Another one</button><button class="ghost" data-act="dykall">See them all</button></div></div>`; })()}
   <div class="card"><div class="row spread"><h2>Matches</h2>${canWrite?`<div class="row"><button data-act="newpractice">Practice match</button><button class="primary big" data-act="newmatch">New match</button></div>`:''}</div>
   ${UI.readDenied ? '<p class="muted">The database isn’t open yet. The scorer needs to finish setup.</p>' : !loaded.matches ? '<p class="muted">Loading matches…</p>' : list.length ? `<div class="mlist">${list.map(m=>{ const s = m.summary||''; return `<div class="mitem"><div><b style="font-family:var(--display);font-size:20px">${m.full&&m.full.practice?'Practice':'Match '+esc((m.full&&m.full.matchNo)||'')}</b> <span class="muted small">${esc(fmtDate(m.date))}</span><br>${/^(Green|Blue) won/.test(s) ? `${CAP(s.split(' ')[0],'cap-xs')}<span class="teamtag ${s.split(' ')[0]}">${s.split(' ')[0]}</span> ${esc(s.slice(s.indexOf(' ')+1))}` : `<span class="small">${esc(s)}</span>`}</div>
      <div class="row">${m.full&&m.full.practice?'<span class="pill debut">Practice</span>':''}${m.status==='live'&&!(m.full&&m.full.practice)?'<span class="pill">Live</span>':''}<button data-act="open" data-id="${esc(m.id)}">${m.status!=='complete'&&canWrite?'Continue':m.status!=='complete'?'Watch live':'View'}</button>
@@ -686,6 +689,86 @@ function evenTeams(R, names, cur){
   return best;
 }
 
+/* ---------------- Did You Know: facts worked out from every completed match ---------------- */
+let FCACHE = null;
+function funFacts(){
+  const ms = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
+  const key = ms.map(m=>m.id+':'+(m.updatedAt||0)).join('|'); if (FCACHE && FCACHE.key === key) return FCACHE.F;
+  const F = [], add = (cat, html) => F.push({cat, html}), P = n => pLink(n), plural = (n, w, ws) => n + ' ' + (n === 1 ? w : (ws || w + 's'));
+  const list = a => a.length < 2 ? a.join('') : a.slice(0,-1).join(', ') + ' and ' + a[a.length-1];
+  const sur = n => n.includes('. ') ? n.split(' ').slice(-1)[0] : null;
+  if (ms.length < 2) { FCACHE = {key, F}; return F; }
+  const bats = [], totals = [], res = {}, G = {}, W = {}, teamsOf = {}, pairs = {}, how = {};
+  ms.forEach(m => withMatch(m, () => {
+    const r = res[m.id] = result();
+    m.innings.forEach(inn => { const f = innFigures(inn); totals.push({m, team: inn.team, no: inn.no, runs: f.runs, lost: r.winner !== inn.team && r.winner !== 'Tie', last: inn === m.innings[m.innings.length-1]});
+      f.bat.forEach(b => { bats.push({m, n: b.name, team: inn.team, runs: b.runs, out: b.out, won: r.winner === inn.team, innRuns: f.runs, no: inn.no});
+        const h = b.out ? b.out.how : 'Not out'; how[h] = (how[h]||0) + 1;
+        if (b.out && b.out.bowler && !['Run out','Unknown'].includes(b.out.how)) { const k = b.out.bowler + '|' + b.name; pairs[k] = (pairs[k]||0) + 1; } }); });
+    ['Green','Blue'].forEach(t => m.teams[t].forEach(n => { G[n] = (G[n]||0) + 1; W[n] = (W[n]||0) + (r.winner === t ? 1 : 0); (teamsOf[n] = teamsOf[n] || []).push(t); }));
+  }));
+  const yr = m => m.year, wins = {Green:0, Blue:0, Tie:0}; ms.forEach(m => wins[res[m.id].winner]++);
+  // --- Green v Blue
+  add('Green v Blue', wins.Green === wins.Blue ? `After ${plural(ms.length,'match','matches')} it’s dead level: <b>Green ${wins.Green}, Blue ${wins.Blue}</b>.` : `Green lead Blue <b>${wins.Green}–${wins.Blue}</b> after ${plural(ms.length,'match','matches')}.`.replace('Green lead Blue <b>'+wins.Green+'–'+wins.Blue, wins.Green > wins.Blue ? 'Green lead Blue <b>'+wins.Green+'–'+wins.Blue : 'Blue lead Green <b>'+wins.Blue+'–'+wins.Green));
+  const rg = ms.reduce((a,m)=>a+res[m.id].g,0), rb = ms.reduce((a,m)=>a+res[m.id].b,0);
+  add('Green v Blue', `All-time runs: Green <b>${rg.toLocaleString()}</b>, Blue <b>${rb.toLocaleString()}</b>. That’s a gap of just ${plural(Math.abs(rg-rb),'run')} across ${ms.length} years.`);
+  let best = {n:0}; let cur = {t:null, n:0, from:null};
+  ms.forEach(m => { const w = res[m.id].winner; if (w === cur.t) cur.n++; else cur = {t:w, n:1, from:m}; if (w !== 'Tie' && cur.n > best.n) best = {...cur, to:m}; });
+  if (best.n >= 2) add('Green v Blue', `Neither side has won more than <b>${best.n} in a row</b>. The longest run was ${best.t}, ${yr(best.from)}–${yr(best.to)}.`);
+  const chase = ms.filter(m => m.battingFirst && res[m.id].winner !== 'Tie' && res[m.id].winner !== m.battingFirst);
+  if (chase.length) add('Green v Blue', chase.length === 1 ? `Only <b>once</b> has the team batting second chased down the target: ${chase[0].battingFirst === 'Green' ? 'Blue' : 'Green'} in ${yr(chase[0])}. Bat first and you’ve won ${ms.length-1} of ${ms.length}.` : `The team batting second has won only <b>${chase.length} of ${ms.length}</b> matches (${list(chase.map(yr))}).`);
+  // --- big knocks, no reward
+  const top = bats.slice().sort((a,b)=>b.runs-a.runs), top3 = top.slice(0,3), lost3 = top3.filter(b=>!b.won).length;
+  if (lost3 >= 2) add('Big knocks, no reward', `${lost3 === 3 ? 'The <b>three highest scores ever</b> all came in losing sides' : `${lost3} of the three highest scores ever came in losing sides`}: ${list(top3.map(b=>`${P(b.n)} ${b.runs}${b.out?'':'*'} (${yr(b.m)}${b.won?', won':''})`))}.`);
+  const tl = totals.slice().sort((a,b)=>a.runs-b.runs), lo = tl[0], hi = tl[tl.length-1];
+  if (lo.m === hi.m && lo.team === hi.team) add('Big knocks, no reward', `In ${yr(lo.m)} ${lo.team} were all out for <b>${lo.runs}</b>, the lowest total ever, then made <b>${hi.runs}</b> in their ${hi.no === lo.no + 1 ? 'very next' : 'next'} innings, the highest total ever.${hi.lost ? ' They still lost.' : ''}`);
+  else { add('Big knocks, no reward', `Lowest total ever: <b>${lo.runs}</b> by ${lo.team} in ${yr(lo.m)}. Highest: <b>${hi.runs}</b> by ${hi.team} in ${yr(hi.m)}.`); }
+  const share = bats.filter(b => b.innRuns >= 50).sort((a,b)=>b.runs/b.innRuns - a.runs/a.innRuns)[0];
+  if (share) add('Big knocks, no reward', `${P(share.n)} made ${share.runs} of ${share.team}’s ${share.innRuns} in ${yr(share.m)}: <b>${Math.round(share.runs/share.innRuns*100)}% of the total</b> on his own.${share.won ? '' : ' They still lost.'}`);
+  const lowF = ms.map(m=>m.innings.length ? totals.find(t=>t.m===m && t.last) : null).filter(t=>t && t.lost).sort((a,b)=>b.runs-a.runs)[0];
+  if (lowF) add('Big knocks, no reward', `The biggest final innings in a losing cause: ${lowF.team} made <b>${lowF.runs}</b> in ${yr(lowF.m)} and still lost by ${plural(res[lowF.m.id].margin,'run')}.`);
+  ms.forEach(m => { const byNo = {}; totals.filter(t=>t.m===m).forEach(t => (byNo[t.no] = byNo[t.no] || []).push(t)); Object.values(byNo).forEach(a => { if (a.length === 2 && a[0].runs === a[1].runs) add('Big knocks, no reward', `In ${yr(m)} both teams made exactly <b>${a[0].runs}</b> in their ${['','first','second','third','fourth'][a[0].no]||''} innings.`); }); });
+  // --- the duck pond
+  const freq = {}; bats.forEach(b => freq[b.runs] = (freq[b.runs]||0) + 1); const fq = Object.entries(freq).sort((a,b)=>b[1]-a[1]);
+  const ducks = bats.filter(b => b.runs === 0 && b.out).length;
+  if (fq[0][0] === '0') add('The duck pond', `<b>0 is by far the most common score</b>: ${ducks} ducks in ${bats.length} innings, roughly one innings in ${Math.round(bats.length/ducks)}. Next most common: ${list(fq.slice(1).filter(x=>x[1]===fq[1][1]).map(x=>x[0]))} (${fq[1][1]} each).`);
+  const dk = {}, ins = {}, runs = {}, nos = {}, hs = {}; bats.forEach(b => { ins[b.n] = (ins[b.n]||0)+1; runs[b.n] = (runs[b.n]||0)+b.runs; if (!b.out) nos[b.n] = (nos[b.n]||0)+1; if (b.runs===0 && b.out) dk[b.n] = (dk[b.n]||0)+1; hs[b.n] = Math.max(hs[b.n]||0, b.runs); });
+  const maxD = Math.max(...Object.values(dk)), dl = Object.keys(dk).filter(n => dk[n] === maxD);
+  if (dl.includes(top[0].n)) add('The duck pond', `${P(top[0].n)} has the <b>highest score ever (${top[0].runs})</b> and the <b>most ducks (${maxD})</b>${dl.length > 1 ? `, level with ${list(dl.filter(n=>n!==top[0].n).map(P))}` : ''}.`);
+  else add('The duck pond', `Most ducks: ${list(dl.map(P))} with ${maxD}.`);
+  const dRate = Object.keys(dk).filter(n => ins[n] >= 15).sort((a,b)=>dk[b]/ins[b]-dk[a]/ins[a])[0];
+  if (dRate && !dl.includes(dRate)) add('The duck pond', `${P(dRate)} has ${plural(dk[dRate],'duck')} in ${ins[dRate]} innings, nearly ${dk[dRate]/ins[dRate] >= .45 ? 'half of them' : 'one in ' + Math.round(ins[dRate]/dk[dRate])}.`);
+  const capped = Object.keys(ins).filter(n => ins[n] >= 20).sort((a,b)=>hs[a]-hs[b])[0];
+  if (capped) add('The duck pond', `${P(capped)} has batted ${ins[capped]} times and <b>never gone past ${hs[capped]}</b>.`);
+  const runMan = Object.keys(runs).sort((a,b)=>runs[b]-runs[a])[0];
+  add('The duck pond', `${P(runMan)} has scored <b>${runs[runMan].toLocaleString()} runs</b> and been out for a duck ${dk[runMan] ? (dk[runMan] === 1 ? 'only once' : 'only ' + dk[runMan] + ' times') : 'never'} in ${ins[runMan]} innings.`);
+  const nineties = bats.filter(b => b.runs >= 90 && b.runs < 100 && b.out);
+  if (nineties.length) add('The duck pond', nineties.length === 1 ? `Only one player has ever been out in the nineties: ${P(nineties[0].n)} for ${nineties[0].runs} in ${yr(nineties[0].m)}.` : `Out in the nineties: ${list(nineties.map(b=>`${P(b.n)} (${b.runs}, ${yr(b.m)})`))}.`);
+  // --- rivalries and family
+  const pr = Object.entries(pairs).sort((a,b)=>b[1]-a[1]);
+  if (pr.length) { const [bw, bt] = pr[0][0].split('|'); add('Rivalries and family', `${P(bw)} has dismissed ${P(bt)} <b>${pr[0][1]} times</b>, the most common bowler v batter match-up${pr[1] && pr[1][1] < pr[0][1] ? ` (next best is ${pr[1][1]})` : ''}.`); }
+  const fam = {}; Object.entries(pairs).forEach(([k,v]) => { const [a,b] = k.split('|'); if (sur(a) && sur(a) === sur(b) && a !== b) (fam[sur(a)] = fam[sur(a)] || []).push([a,b,v]); });
+  Object.entries(fam).sort((a,b)=>b[1].reduce((x,y)=>x+y[2],0)-a[1].reduce((x,y)=>x+y[2],0)).forEach(([sn, l]) => { const t = l.reduce((x,y)=>x+y[2],0); const b = l.sort((x,y)=>y[2]-x[2])[0];
+    add('Rivalries and family', l.length === 1 ? `${P(b[0])} has dismissed ${P(b[1])} ${plural(b[2],'time')}. Family dinners must be fun.` : `${sn}s have dismissed other ${sn}s <b>${plural(t,'time')}</b>. Top of the family feud: ${P(b[0])} getting ${P(b[1])} ${plural(b[2],'time')}.`); });
+  const ro = how['Run out']||0, st = how['Stumped']||0;
+  add('Rivalries and family', `In ${ms.length} years there have been only <b>${plural(ro,'run out')} and ${plural(st,'stumping')}</b>.`);
+  // --- loyalty and jinxes
+  const ever = Object.keys(G).filter(n => G[n] === ms.length);
+  ever.forEach(n => { const t = teamsOf[n], one = t.every(x=>x===t[0]); add('Loyalty and jinxes', one ? `${P(n)} has played <b>all ${ms.length} matches, every one for ${t[0]}</b>.` : `${P(n)} has played all ${ms.length} matches: ${t.filter(x=>x==='Green').length} for Green and ${t.filter(x=>x==='Blue').length} for Blue.`); });
+  ['Green','Blue'].forEach(tm => { const l = Object.keys(G).filter(n => G[n] >= 7 && !ever.includes(n) && teamsOf[n].every(x=>x===tm)); if (l.length) add('Loyalty and jinxes', `One-club ${l.length===1?'player':'players'}: ${list(l.map(n=>`${P(n)} (${G[n]})`))} ${l.length===1?'has':'have'} only ever played for ${tm}.`); });
+  const unb = Object.keys(G).filter(n => G[n] >= 3 && W[n] === G[n]); unb.forEach(n => { const both = new Set(teamsOf[n]).size > 1; add('Loyalty and jinxes', `${P(n)} has <b>never lost</b>: ${W[n]} from ${W[n]}${both ? ', playing for both sides' : ''}.`); });
+  const worst = Object.keys(G).filter(n => G[n] >= 5).sort((a,b)=>W[a]/G[a]-W[b]/G[b])[0];
+  if (worst && W[worst]/G[worst] < .3) add('Loyalty and jinxes', `${P(worst)} has won just ${W[worst]} of ${G[worst]} matches.`);
+  const once = []; Object.keys(G).forEach(n => { if (G[n] < 4) return; ['Green','Blue'].forEach(t => { if (teamsOf[n].filter(x=>x===t).length !== 1) return; const m = ms.find(x => x.teams[t].includes(n)); once.push({n, t, m, won: res[m.id].winner === t}); }); });
+  const onceL = once.filter(o => !o.won), onceW = once.filter(o => o.won);
+  if (onceL.length) add('Loyalty and jinxes', `Swapping sides for one match has never paid off for ${list(onceL.map(o => `${P(o.n)} (${o.t}, ${yr(o.m)}${chase.length === 1 && chase[0] === o.m ? ', the year of the only successful chase' : ''})`))}: ${onceL.length === 1 ? 'that side lost' : 'every one of those sides lost'}.${onceW.length ? ` ${list(onceW.map(o=>P(o.n)))} ${onceW.length===1?'is the exception':'are the exceptions'}: one match for ${onceW[0].t}, one win.` : ''}`);
+  let streak = null; Object.keys(G).forEach(n => { let k = 0; for (const m of ms) { const t = m.teams.Green.includes(n) ? 'Green' : m.teams.Blue.includes(n) ? 'Blue' : null; if (!t) continue; if (res[m.id].winner === t) k++; else break; } if (k >= 3 && k < G[n] && (!streak || k > streak.k)) streak = {n, k}; });
+  if (streak) add('Loyalty and jinxes', `${P(streak.n)} won the first ${streak.k} matches they played.`);
+  const noMax = Object.keys(nos).sort((a,b)=>nos[b]-nos[a])[0];
+  if (noMax) add('Loyalty and jinxes', `${P(noMax)} has the most not outs: <b>${nos[noMax]}</b> in ${ins[noMax]} innings.`);
+  FCACHE = {key, F}; return F;
+}
+
 function honoursData(){
   const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete').map(m=>m.full).sort((a,b)=>(+a.matchNo)-(+b.matchNo));
   const H = {pom:{}, pts:{}, apps:{}, tons:{}, fifties:{}, thirties:{}, ducks:{}, three:{}, six:{}, games:{}, inns:{}, wk:{}, pairs:{}, scores:[], two:{}, defend:{}};
@@ -836,6 +919,11 @@ function vHonours(){
         ${rows.map((x,i)=>`<tr><td class="tnum muted">${i+1}</td><td><span class="teamtag ${x.r.winner}">${x.r.winner}</span></td><td>${esc(resultText(x.r))}</td><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td></tr>`).join('')}</tbody></table></div></div>`; }
     body = `<div class="tabs subtabs">${ST('t_sum','Green v Blue')}${ST('t_high','Highest Innings')}${ST('t_low','Lowest Innings')}${ST('t_first','Highest 1st Innings')}${ST('t_target','Highest Targets Set')}${ST('t_wins','Biggest Wins')}</div>${inner}`;
   }
+  if (tab === 'dyk') {
+    const F = funFacts(), cats = [...new Set(F.map(f=>f.cat))];
+    body = F.length ? cats.map(c => `<div class="card"><h2>${esc(c)}</h2><ul class="facts">${F.filter(f=>f.cat===c).map(f=>`<li>${f.html}</li>`).join('')}</ul></div>`).join('') + '<p class="muted small">These are worked out from every completed match, so they update themselves after each One-Dayer.</p>'
+      : '<div class="card"><p class="muted">Facts appear once a couple of matches are in.</p></div>';
+  }
   if (tab === 'odds') {
     const R = playerRatings(), mk = UI.mk = UI.mk || {pick: lsGet('mock_pick') || {}, newp: lsGet('mock_newp') || [], q: ''};
     const all = [...players.map(p=>p.name), ...mk.newp];
@@ -906,7 +994,7 @@ function vHonours(){
   }
   return `${topbar('Honour’s Board', `${done.length} matches`)}
   <div class="row"><button data-act="exportall">Download every match (spreadsheet)</button><span class="muted small">A full backup of every scorecard, in one spreadsheet.</span></div>
-  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('win','Win %')}${T('odds','Team Picker')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
+  <div class="tabs">${T('heritage','Heritage Number')}${T('ten','10-Gamers')}${T('pom','Player of the Match')}${T('win','Win %')}${T('odds','Team Picker')}${T('dyk','Did You Know')}${T('bat','Batting Records')}${T('bowl','Bowling Records')}${T('team','Team Records')}${T('points','Career Points')}</div>
   ${body}
   ${tab === 'pom' || tab === 'points' ? `<div class="card"><h3>How Player of the Match is worked out</h3><p class="muted small">1 point per run, plus a bonus for a big share of the innings (smaller in short innings), 10 for a fifty and 15 more for a hundred. 20 per wicket, plus 2 for a top-three batter and 5 for one already on 30+. 4 per catch or stumping and 8 per run out, plus 2 if the batter had made 30+. A top-three batter making 30+ earns 5 extra (top-order bonuses count from 2024). Bonuses for a new personal best (once a player has two previous matches), a lone hand (30+ when no one else got near), a best-ever bowling haul, taking most of an innings’ wickets, and the top score in the innings that set up the win. Final-innings efforts count up to 1.5 times in a close match. A losing player only wins if they’re 50% clear of everyone on the winning side, or 15% clear in a close match.</p></div>` : ''}`;
 }
@@ -1112,6 +1200,8 @@ document.addEventListener('click', e => {
     case 'mkload': { const m = (matches.find(x => x.id === t.dataset.id) || {}).full; if (!m) break; const mk = UI.mk; mk.pick = {};
       m.teams.Green.forEach(n => mk.pick[n] = 'Green'); m.teams.Blue.forEach(n => mk.pick[n] = 'Blue'); lsSet('mock_pick', mk.pick);
       UI.mkmsg = `Loaded the ${m.year} sides. These odds use everyone’s record now, not just before ${m.year}.`; window.scrollTo(0, 0); break; }
+    case 'dyknext': { const n = funFacts().length; if (n > 1) { let k; do { k = Math.floor(Math.random() * n); } while (k === UI.dyk); UI.dyk = k; } break; }
+    case 'dykall': V = 'honours'; UI.htab = 'dyk'; window.scrollTo(0, 0); break;
     case 'mkclear': UI.mk.pick = {}; UI.mk.newp = []; lsSet('mock_pick', {}); lsSet('mock_newp', []); UI.mkmsg = ''; break;
     case 'mkswap': { const mk = UI.mk; Object.keys(mk.pick).forEach(n => mk.pick[n] = other(mk.pick[n])); lsSet('mock_pick', mk.pick); UI.mkmsg = ''; break; }
     case 'mkeven': { const mk = UI.mk, names = Object.keys(mk.pick); const e = evenTeams(playerRatings(), names, mk.pick);
