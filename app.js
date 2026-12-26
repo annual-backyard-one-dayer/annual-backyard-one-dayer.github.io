@@ -843,15 +843,15 @@ function vHonours(){
     const pct = v => Math.round(Math.min(.99, Math.max(.01, v)) * 100), price = v => '$' + (1 / Math.min(.99, Math.max(.01, v))).toFixed(2);
     const side = t => { const l = (t==='Green'?G:B).slice();
       const bat = l.reduce((a,n)=>a+(R[n]?R[n].avg:0),0), wk = l.reduce((a,n)=>a+(R[n]?R[n].wpm:0),0); const exp = l.reduce((a,n)=>a+(R[n]?R[n].g:0),0);
-      return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'} · ${exp} matches</span></h2>${o?`<b class="tnum">${pct(t==='Green'?o.pg:o.pb)}%</b>`:''}</div>
+      return `<div class="card"><div class="row spread"><h2><span class="teamtag ${t}">${t}</span> <span class="muted small">${l.length} player${l.length===1?'':'s'} · ${exp} matches</span></h2>${o?`<b class="tnum">${price(t==='Green'?o.pg:o.pb)}</b>`:''}</div>
         ${l.length ? `<div class="tablewrap"><table class="mk"><thead><tr><th>Player</th><th class="n">Bat avg</th><th class="n">Wkts/ match</th><th class="n hm">Matches</th></tr></thead><tbody>
         ${l.map(n=>`<tr><td>${R[n]?pLink(n):esc(n)+' <span class="pill debut">New</span>'}</td><td class="n">${R[n]?R[n].avg.toFixed(1):'–'}</td><td class="n">${R[n]?R[n].wpm.toFixed(1):'–'}</td><td class="n hm">${R[n]?R[n].g:0}</td></tr>`).join('')}
         <tr><td class="muted small">Team total</td><td class="n">${bat.toFixed(0)}</td><td class="n">${wk.toFixed(1)}</td><td class="n hm"><b>${exp}</b></td></tr></tbody></table></div>` : '<p class="muted small">No one picked yet.</p>'}</div>`; };
     const q = (mk.q||'').toLowerCase(), shown = all.filter(n => !q || n.toLowerCase().includes(q));
     body = `<div class="card"><h2>Team Picker</h2><p class="muted small">Pick two hypothetical sides and see each team’s chance of winning, based on every player’s record in past matches.</p>
-      ${o ? `<div class="oddsbox"><div class="oddsrow"><div><span class="teamtag Green">Green</span><div class="oddsbig tnum">${pct(o.pg)}%</div><div class="muted small">${price(o.pg)}</div></div>
+      ${o ? `<div class="oddsbox"><div class="oddsrow"><div><span class="teamtag Green">Green</span><div class="oddsbig tnum">${price(o.pg)}</div><div class="muted small">${pct(o.pg)}% chance</div></div>
         <div class="oddsmid muted small">${Math.abs(o.pg-.5) < .03 ? 'Dead even' : (o.pg > .5 ? 'Green' : 'Blue') + ' favourites'}</div>
-        <div style="text-align:right"><span class="teamtag Blue">Blue</span><div class="oddsbig tnum">${pct(o.pb)}%</div><div class="muted small">${price(o.pb)}</div></div></div>
+        <div style="text-align:right"><span class="teamtag Blue">Blue</span><div class="oddsbig tnum">${price(o.pb)}</div><div class="muted small">${pct(o.pb)}% chance</div></div></div>
         <div class="oddsbar"><span class="g" style="width:${(o.pg*100).toFixed(1)}%"></span><span class="b"></span></div>
         ${(()=>{ const e = t => t.reduce((a,n)=>a+(R[n]?R[n].g:0),0), eg = e(G), eb = e(B); return `<p class="small" style="text-align:center;margin:4px 0">Experience: <span class="teamtag Green">Green</span> <b class="tnum">${eg}</b> matches v <b class="tnum">${eb}</b> <span class="teamtag Blue">Blue</span></p>`; })()}${G.length !== B.length ? `<p class="muted small">Uneven sides: the formula assumes someone on the smaller side bats twice.</p>` : ''}</div>`
         : '<p class="muted">Put at least one player on each side to see the odds.</p>'}
@@ -871,9 +871,9 @@ function vHonours(){
         <p><b>4. Turn the gap into odds.</b> Win chance = 1 ÷ (1 + e<sup>−0.7 × gap</sup>), where the gap is the difference in team strength (100 rating = 1.0). An even gap is 50/50; the best six against the weakest six would be about 94/6. The prices are fair odds with no bookie margin.</p>
         <p class="muted">Backyard cricket is unpredictable: when these ratings are worked out using only the matches before each game, they’ve picked the winner a bit more often than a coin toss. Treat it as bragging rights, not a sure thing.</p></div></details>
       ${(() => { const P = pastOdds(); if (!P.length) return ''; const called = P.filter(x => x.fav && x.r.winner !== 'Tie'), right = called.filter(x => x.fav === x.r.winner).length;
-        return `<div class="card"><h2>Pre-match odds, every year</h2><p class="muted small">What the formula would have given the actual sides before each match, using only the matches played before it. The favourite is in bold. Favourites have won ${right} of ${called.length}; 2014 has no earlier matches to go on. Tap a year to load those sides into the picker.</p>
+        return `<div class="card"><h2>Pre-match odds, every year</h2><p class="muted small">What the formula would have given the actual sides before each match, using only the matches played before it. Fair odds with no bookie margin; the favourite (shorter price) is in bold. Favourites have won ${right} of ${called.length}; 2014 has no earlier matches to go on. Tap a year to load those sides into the picker.</p>
         <div class="tablewrap"><table><thead><tr><th>Year</th><th class="n"><span class="teamtag Green">Green</span></th><th class="n"><span class="teamtag Blue">Blue</span></th><th>Winner</th></tr></thead><tbody>
-        ${P.map(x => { const pc = (t, v) => x.first ? '–' : (x.fav === t ? `<b>${Math.round(v*100)}%</b>` : `<span class="muted">${Math.round(v*100)}%</span>`);
+        ${P.map(x => { const pc = (t, v) => x.first ? '–' : (x.fav === t ? `<b>$${(1/v).toFixed(2)}</b>` : `<span class="muted">$${(1/v).toFixed(2)}</span>`);
           const up = !x.first && x.fav && x.r.winner !== 'Tie' && x.fav !== x.r.winner;
           return `<tr><td><button class="namebtn" data-act="mkload" data-id="${esc(x.m.id)}">${esc(String(x.m.year))}</button></td>
           <td class="n tnum">${pc('Green', x.o.pg)}</td><td class="n tnum">${pc('Blue', x.o.pb)}</td>
