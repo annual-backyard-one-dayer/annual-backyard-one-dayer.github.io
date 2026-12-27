@@ -98,6 +98,7 @@ function matchBowling(name){ let o=0,r=0,w=0; M.innings.forEach(i => innFigures(
 function isFinalInnings(inn){ return M.innings.indexOf(inn) === M.inningsPerSide*2 - 1; }
 function result(){
   const g = teamTotal('Green'), b = teamTotal('Blue');
+  if (M.drawn) return {winner:'Tie', drawn:true, margin:0, wkts:null, g, b};
   if (g === b) return {winner:'Tie', margin:0, wkts:null, g, b};
   const winner = g > b ? 'Green' : 'Blue', last = M.innings[M.innings.length-1];
   let wkts = null;
@@ -105,6 +106,7 @@ function result(){
   return {winner, margin: Math.abs(g-b), wkts, g, b};
 }
 function resultText(r){
+  if (r.drawn) return 'Match drawn' + (M && M.drawReason ? ` (${M.drawReason})` : '');
   if (r.winner === 'Tie') return 'Match tied';
   if (r.wkts != null) return `${r.winner} won by ${r.wkts} wicket${r.wkts===1?'':'s'}`;
   return `${r.winner} won by ${r.margin} run${r.margin===1?'':'s'}`;
@@ -158,7 +160,7 @@ function impact(m, opts = {}){
     if (!M || M.status !== 'complete' || !M.innings.length) return null;
     const r = result();
     const maxNo = Math.max(...M.innings.map(i=>i.no));
-    const close = r.winner === 'Tie' || (r.wkts != null ? r.wkts <= 2 : r.margin <= 15);
+    const close = !r.drawn && (r.winner === 'Tie' || (r.wkts != null ? r.wkts <= 2 : r.margin <= 15));
     const wLast = close ? 1.5 : (r.wkts == null && r.margin <= 30 ? 1.25 : 1);
     const pts = {}, st = {}, team = {};
     const add = (n, v, k) => { if (!n) return; pts[n] = (pts[n]||0) + v; st[n] = st[n] || {r:0,w:0,f:0,notes:[]}; if (k) st[n][k[0]] += k[1]; };
@@ -279,7 +281,7 @@ function vHome(){
   const list = matches.slice().sort((a,b)=>rank(b)-rank(a));
   const open = matches.find(m => m.full && m.full.voting === 'open');
   const done = matches.filter(m=>m.full && !m.full.practice && m.status==='complete');
-  const w = {Green:0, Blue:0, Tie:0}; done.forEach(m => { try { w[withMatch(m.full, result).winner]++; } catch(e) {} });
+  const w = {Green:0, Blue:0, Tie:0, Draw:0}; done.forEach(m => { try { const r = withMatch(m.full, result); w[r.drawn ? 'Draw' : r.winner]++; } catch(e) {} });
   const needsSetup = canWrite && (UI.readDenied || (loaded.players && loaded.matches && (!players.length || !done.length)));
   return `${topbar('One-Dayer Scorer')}
   ${!online && db ? '<div class="notice warn">You’re offline. Everything still works: scores are saved on this device and sync when the connection comes back.</div>' : ''}
@@ -290,7 +292,7 @@ function vHome(){
         <div class="tally-team">${CAP('Green','cap-lg')}<div style="text-align:center"><div class="teamtag Green" style="font-size:20px">Green</div><div class="tnum tally" style="color:var(--green)">${w.Green}</div></div></div>
         <div style="font-family:var(--display);font-size:28px;color:var(--muted)">v</div>
         <div class="tally-team"><div style="text-align:center"><div class="teamtag Blue" style="font-size:20px">Blue</div><div class="tnum tally" style="color:var(--blue)">${w.Blue}</div></div>${CAP('Blue','cap-lg')}</div>
-      </div>${w.Tie?`<div class="muted small" style="text-align:center">${w.Tie} tied</div>`:''}
+      </div>${w.Tie||w.Draw?`<div class="muted small" style="text-align:center">${[w.Draw?w.Draw+' drawn':'', w.Tie?w.Tie+' tied':''].filter(Boolean).join(' · ')}</div>`:''}
       <div class="row" style="justify-content:center"><button class="primary" data-act="view" data-v="honours">Honour’s Board</button></div></div>` : ''}
   ${(() => { const F = funFacts(); if (!F.length) return ''; if (UI.dyk == null || UI.dyk >= F.length) UI.dyk = Math.floor(Math.random() * F.length); const f = F[UI.dyk];
     return `<div class="card dyk"><div class="row spread"><div class="eyebrow">Did you know?</div><span class="muted small">${esc(f.cat)}</span></div><p class="dyk-text">${f.html}</p>
@@ -509,7 +511,7 @@ function wicketPanel(f, team, field, target){
 function confirmBox(){
   const a = UI.ask;
   const msg = a === 'innings' ? `End ${curInn().team}’s innings now? This over will be completed first.` : a === 'match' ? 'End the match now? The current over will be completed first.' : a === 'undo' ? 'Undo the last completed over? It reopens so you can fix it.' : '';
-  return `<div class="confirm"><span>${msg}</span><button class="primary" data-act="doask">Yes</button><button class="ghost" data-act="noask">Cancel</button></div>`;
+  return `<div class="confirm"><span>${msg}</span><button class="primary" data-act="doask">Yes</button>${a === 'match' ? '<button data-act="mkdraw">End as a draw (abandoned)</button>' : ''}<button class="ghost" data-act="noask">Cancel</button></div>`;
 }
 function readDraftInputs(){ if (!D) return; const bw = document.getElementById('d-bowler'); if (bw) D.bowler = bw.value; }
 function completeOver(){
@@ -598,6 +600,7 @@ function vCard(){
   ${UI.msg ? `<div class="notice bad">${esc(UI.msg)}</div>` : ''}
   <div class="row">${canWrite && live ? `<button class="primary" data-act="view" data-v="score">Back to scoring</button>` : ''}
     ${canWrite && !live ? `<button data-act="view" data-v="awards">Awards</button>` : ''}
+    ${canWrite && !M.practice ? (M.drawn ? `<button data-act="undraw">Undo the draw</button>` : `<button data-act="mkdraw">Call it a draw (abandoned)</button>`) : ''}
     <button data-act="export">Download match spreadsheet</button></div>
   ${M.innings.length ? `<div class="tabs">${M.innings.map((i,k)=>`<button class="${k===sel?'on':''}" data-act="tab" data-k="${k}">${i.team} ${ord(i.no)}</button>`).join('')}</div>${cardHtml(M.innings[sel])}` : '<div class="card"><p class="muted">No overs bowled yet.</p></div>'}`;
 }
@@ -725,6 +728,7 @@ function funFacts(){
   const list = a => a.length < 2 ? a.join('') : a.slice(0,-1).join(', ') + ' and ' + a[a.length-1];
   const sur = n => n.includes('. ') ? n.split(' ').slice(-1)[0] : null;
   if (ms.length < 2) { FCACHE = {key, F}; return F; }
+  let drawsN = 0;
   const bats = [], totals = [], res = {}, G = {}, W = {}, teamsOf = {}, pairs = {}, how = {};
   ms.forEach(m => withMatch(m, () => {
     const r = res[m.id] = result();
@@ -734,16 +738,18 @@ function funFacts(){
         if (b.out && b.out.bowler && !['Run out','Unknown'].includes(b.out.how)) { const k = b.out.bowler + '|' + b.name; pairs[k] = (pairs[k]||0) + 1; } }); });
     ['Green','Blue'].forEach(t => m.teams[t].forEach(n => { G[n] = (G[n]||0) + 1; W[n] = (W[n]||0) + (r.winner === t ? 1 : 0); (teamsOf[n] = teamsOf[n] || []).push(t); }));
   }));
-  const yr = m => m.year, wins = {Green:0, Blue:0, Tie:0}; ms.forEach(m => wins[res[m.id].winner]++);
+  const yr = m => m.year, wins = {Green:0, Blue:0, Tie:0}; ms.forEach(m => { wins[res[m.id].winner]++; if (res[m.id].drawn) drawsN++; });
+  const dec = m => res[m.id].winner !== 'Tie', decided = ms.filter(dec);
+  const drawTxt = drawsN ? ` (plus ${plural(drawsN,'draw')})` : '';
   // --- Green v Blue
-  add('Green v Blue', wins.Green === wins.Blue ? `After ${plural(ms.length,'match','matches')} it’s dead level: <b>Green ${wins.Green}, Blue ${wins.Blue}</b>.` : `Green lead Blue <b>${wins.Green}–${wins.Blue}</b> after ${plural(ms.length,'match','matches')}.`.replace('Green lead Blue <b>'+wins.Green+'–'+wins.Blue, wins.Green > wins.Blue ? 'Green lead Blue <b>'+wins.Green+'–'+wins.Blue : 'Blue lead Green <b>'+wins.Blue+'–'+wins.Green));
+  add('Green v Blue', wins.Green === wins.Blue ? `After ${plural(ms.length,'match','matches')} it’s dead level: <b>Green ${wins.Green}, Blue ${wins.Blue}</b>${drawTxt}.` : `Green lead Blue <b>${wins.Green}–${wins.Blue}</b>${drawTxt} after ${plural(ms.length,'match','matches')}.`.replace('Green lead Blue <b>'+wins.Green+'–'+wins.Blue, wins.Green > wins.Blue ? 'Green lead Blue <b>'+wins.Green+'–'+wins.Blue : 'Blue lead Green <b>'+wins.Blue+'–'+wins.Green));
   const rg = ms.reduce((a,m)=>a+res[m.id].g,0), rb = ms.reduce((a,m)=>a+res[m.id].b,0);
   add('Green v Blue', `All-time runs: Green <b>${rg.toLocaleString()}</b>, Blue <b>${rb.toLocaleString()}</b>. That’s a gap of just ${plural(Math.abs(rg-rb),'run')} across ${ms.length} years.`);
   let best = {n:0}; let cur = {t:null, n:0, from:null};
   ms.forEach(m => { const w = res[m.id].winner; if (w === cur.t) cur.n++; else cur = {t:w, n:1, from:m}; if (w !== 'Tie' && cur.n > best.n) best = {...cur, to:m}; });
   if (best.n >= 2) add('Green v Blue', `Neither side has won more than <b>${best.n} in a row</b>. The longest run was ${best.t}, ${yr(best.from)}–${yr(best.to)}.`);
   const chase = ms.filter(m => m.battingFirst && res[m.id].winner !== 'Tie' && res[m.id].winner !== m.battingFirst);
-  if (chase.length) add('Green v Blue', chase.length === 1 ? `Only <b>once</b> has the team batting second chased down the target: ${chase[0].battingFirst === 'Green' ? 'Blue' : 'Green'} in ${yr(chase[0])}. Bat first and you’ve won ${ms.length-1} of ${ms.length}.` : `The team batting second has won only <b>${chase.length} of ${ms.length}</b> matches (${list(chase.map(yr))}).`);
+  if (chase.length) add('Green v Blue', chase.length === 1 ? `Only <b>once</b> has the team batting second chased down the target: ${chase[0].battingFirst === 'Green' ? 'Blue' : 'Green'} in ${yr(chase[0])}. Bat first and you’ve won ${decided.length-1} of ${decided.length}${drawsN ? ' decided matches' : ''}.` : `The team batting second has won only <b>${chase.length} of ${decided.length}</b> ${drawsN ? 'decided ' : ''}matches (${list(chase.map(yr))}).`);
   // --- big knocks, no reward
   const top = bats.slice().sort((a,b)=>b.runs-a.runs), top3 = top.slice(0,3), lost3 = top3.filter(b=>!b.won).length;
   if (lost3 >= 2) add('Big knocks, no reward', `${lost3 === 3 ? 'The <b>three highest scores ever</b> all came in losing sides' : `${lost3} of the three highest scores ever came in losing sides`}: ${list(top3.map(b=>`${P(b.n)} ${b.runs}${b.out?'':'*'} (${yr(b.m)}${b.won?', won':''})`))}.`);
@@ -783,13 +789,14 @@ function funFacts(){
   const ever = Object.keys(G).filter(n => G[n] === ms.length);
   ever.forEach(n => { const t = teamsOf[n], one = t.every(x=>x===t[0]); add('Loyalty and jinxes', one ? `${P(n)} has played <b>all ${ms.length} matches, every one for ${t[0]}</b>.` : `${P(n)} has played all ${ms.length} matches: ${t.filter(x=>x==='Green').length} for Green and ${t.filter(x=>x==='Blue').length} for Blue.`); });
   ['Green','Blue'].forEach(tm => { const l = Object.keys(G).filter(n => G[n] >= 7 && !ever.includes(n) && teamsOf[n].every(x=>x===tm)); if (l.length) add('Loyalty and jinxes', `One-club ${l.length===1?'player':'players'}: ${list(l.map(n=>`${P(n)} (${G[n]})`))} ${l.length===1?'has':'have'} only ever played for ${tm}.`); });
-  const unb = Object.keys(G).filter(n => G[n] >= 3 && W[n] === G[n]); unb.forEach(n => { const both = new Set(teamsOf[n]).size > 1; add('Loyalty and jinxes', `${P(n)} has <b>never lost</b>: ${W[n]} from ${W[n]}${both ? ', playing for both sides' : ''}.`); });
+  const DR = {}; ms.forEach(m => { if (!dec(m)) [...m.teams.Green, ...m.teams.Blue].forEach(n => DR[n] = (DR[n]||0) + 1); });
+  const unb = Object.keys(G).filter(n => W[n] >= 3 && W[n] + (DR[n]||0) === G[n]); unb.forEach(n => { const both = new Set(teamsOf[n]).size > 1; add('Loyalty and jinxes', `${P(n)} has <b>never lost</b>: ${DR[n] ? `${W[n]} wins and ${plural(DR[n],'draw')}` : `${W[n]} from ${W[n]}`}${both ? ', playing for both sides' : ''}.`); });
   const worst = Object.keys(G).filter(n => G[n] >= 5).sort((a,b)=>W[a]/G[a]-W[b]/G[b])[0];
   if (worst && W[worst]/G[worst] < .3) add('Loyalty and jinxes', `${P(worst)} has won just ${W[worst]} of ${G[worst]} matches.`);
   const once = []; Object.keys(G).forEach(n => { if (G[n] < 4) return; ['Green','Blue'].forEach(t => { if (teamsOf[n].filter(x=>x===t).length !== 1) return; const m = ms.find(x => x.teams[t].includes(n)); once.push({n, t, m, won: res[m.id].winner === t}); }); });
   const onceL = once.filter(o => !o.won), onceW = once.filter(o => o.won);
   if (onceL.length) add('Loyalty and jinxes', `Swapping sides for one match has never paid off for ${list(onceL.map(o => `${P(o.n)} (${o.t}, ${yr(o.m)}${chase.length === 1 && chase[0] === o.m ? ', the year of the only successful chase' : ''})`))}: ${onceL.length === 1 ? 'that side lost' : 'every one of those sides lost'}.${onceW.length ? ` ${list(onceW.map(o=>P(o.n)))} ${onceW.length===1?'is the exception':'are the exceptions'}: one match for ${onceW[0].t}, one win.` : ''}`);
-  let streak = null; Object.keys(G).forEach(n => { let k = 0; for (const m of ms) { const t = m.teams.Green.includes(n) ? 'Green' : m.teams.Blue.includes(n) ? 'Blue' : null; if (!t) continue; if (res[m.id].winner === t) k++; else break; } if (k >= 3 && k < G[n] && (!streak || k > streak.k)) streak = {n, k}; });
+  let streak = null; Object.keys(G).forEach(n => { let k = 0; for (const m of ms) { const t = m.teams.Green.includes(n) ? 'Green' : m.teams.Blue.includes(n) ? 'Blue' : null; if (!t) continue; if (res[m.id].winner === t) k++; else break; } if (k >= 3 && k < G[n] && !unb.includes(n) && (!streak || k > streak.k)) streak = {n, k}; });
   if (streak) add('Loyalty and jinxes', `${P(streak.n)} won the first ${streak.k} matches they played.`);
   const noMax = Object.keys(nos).sort((a,b)=>nos[b]-nos[a])[0];
   if (noMax) add('Loyalty and jinxes', `${P(noMax)} has the most not outs: <b>${nos[noMax]}</b> in ${ins[noMax]} innings.`);
@@ -803,45 +810,45 @@ function funFacts(){
   const W2 = 'Whenever…';
   // bowler: 2+ wickets in an innings -> match result
   const bowlers = [...new Set(IN.flatMap(i => Object.keys(i.wk)))];
-  bowlers.forEach(n => { const hm = ms.filter(m => IN.some(i => i.m === m && (i.wk[n]||0) >= 2)); if (hm.length < 3) return;
-    const w = hm.filter(m => wonBy(m, n)).length, rest = ms.filter(m => inT(m, n) && !hm.includes(m)), rw = rest.filter(m => wonBy(m, n)).length;
+  bowlers.forEach(n => { const hm = decided.filter(m => IN.some(i => i.m === m && (i.wk[n]||0) >= 2)); if (hm.length < 3) return;
+    const w = hm.filter(m => wonBy(m, n)).length, rest = decided.filter(m => inT(m, n) && !hm.includes(m)), rw = rest.filter(m => wonBy(m, n)).length;
     if (w === hm.length) add(W2, `Whenever ${P(n)} takes <b>2 or more wickets in an innings, his side wins</b>: ${w} from ${w} (${list(hm.map(yr))}).${rest.length >= 2 && rw === 0 ? ` In his other ${rest.length} matches they’ve lost every time.` : ''}`);
     else if (w === 0) add(W2, `Whenever ${P(n)} takes 2 or more wickets in an innings, his side has <b>lost</b>: 0 from ${hm.length}.`); });
   const ceil = bowlers.map(n => { const l = IN.filter(i => (i.wk[n]||0) >= 2); return {n, k: l.length, mx: l.length ? Math.max(...l.map(i=>i.runs)) : 0, av: l.reduce((a,i)=>a+i.runs,0)/(l.length||1)}; }).filter(x => x.k >= 6).sort((a,b)=>a.mx-b.mx)[0];
   if (ceil) add(W2, `When ${P(ceil.n)} takes 2 or more wickets in an innings, the batting side has <b>never passed ${ceil.mx}</b>. He’s done it ${ceil.k} times and they’ve averaged just ${Math.round(ceil.av)}.`);
   // batter: X+ in an innings -> always won
   const batters = [...new Set(IN.flatMap(i => i.bat.map(b => b.name)))];
-  batters.forEach(n => { for (const t of [50,40,30,20]) { const l = IN.filter(i => i.bat.some(b => b.name === n && b.runs >= t)); if (l.length < 3) continue;
+  batters.forEach(n => { for (const t of [50,40,30,20]) { const l = IN.filter(i => dec(i.m) && i.bat.some(b => b.name === n && b.runs >= t)); if (l.length < 3) continue;
     const w = l.filter(i => res[i.m.id].winner === i.team).length; if (w !== l.length) continue;
     const yrs = [...new Set(l.map(i => yr(i.m)))];
     add(W2, yrs.length === 1 ? `${P(n)} made <b>${t} or more in all ${l.length} innings</b> he batted in ${yrs[0]}, and his side won.` : `Whenever ${P(n)} makes <b>${t} or more in an innings, his side wins</b>: ${w} from ${w} (${list(yrs)}).`); break; } });
   // batter: under X for the day -> always lost (only where scoring more has won at least once)
-  batters.forEach(n => { const day = ms.filter(m => inT(m, n)).map(m => ({m, r: IN.filter(i => i.m === m).reduce((a,i)=>a+i.bat.filter(b=>b.name===n).reduce((x,b)=>x+b.runs,0),0)}));
+  batters.forEach(n => { const day = decided.filter(m => inT(m, n)).map(m => ({m, r: IN.filter(i => i.m === m).reduce((a,i)=>a+i.bat.filter(b=>b.name===n).reduce((x,b)=>x+b.runs,0),0)}));
     for (const t of [50,40,30,20,10]) { const u = day.filter(d => d.r < t), o = day.filter(d => d.r >= t); if (u.length < 3 || o.length < 3) continue;
       if (u.every(d => !wonBy(d.m, n)) && o.filter(d => wonBy(d.m, n)).length / o.length >= .4) { add(W2, `Whenever ${P(n)} has scored <b>under ${t} for the day, his side has lost</b>: ${u.length} out of ${u.length}. When he gets ${t}+ they’ve won ${o.filter(d=>wonBy(d.m,n)).length} of ${o.length}.`); break; } } });
   // first innings
   const FI = 'First innings means nothing';
-  const fl = ms.map(m => { const f = IN.filter(i => i.m === m && i.no === 1); if (f.length !== 2 || f[0].runs === f[1].runs) return null; const ld = f[0].runs > f[1].runs ? f[0] : f[1], tr = ld === f[0] ? f[1] : f[0]; return {m, lead: ld.team, by: ld.runs - tr.runs, won: res[m.id].winner === ld.team}; }).filter(Boolean);
+  const fl = decided.map(m => { const f = IN.filter(i => i.m === m && i.no === 1); if (f.length !== 2 || f[0].runs === f[1].runs) return null; const ld = f[0].runs > f[1].runs ? f[0] : f[1], tr = ld === f[0] ? f[1] : f[0]; return {m, lead: ld.team, by: ld.runs - tr.runs, won: res[m.id].winner === ld.team}; }).filter(Boolean);
   const flw = fl.filter(x => x.won).length;
   if (fl.length >= 4 && flw / fl.length < .5) add(FI, `The team that leads after the first innings has won <b>only ${flw} of ${fl.length}</b> matches. Leading early is practically a curse.`);
   const comeback = fl.filter(x => !x.won && res[x.m.id].winner !== 'Tie').sort((a,b)=>b.by-a.by)[0];
   if (comeback) add(FI, `Biggest comeback: in ${yr(comeback.m)} ${other(comeback.lead)} trailed by <b>${comeback.by}</b> after the first innings and won${res[comeback.m.id].wkts ? ` by ${plural(res[comeback.m.id].wkts,'wicket')}` : ` by ${plural(res[comeback.m.id].margin,'run')}`}.`);
-  const lowW = ms.map(m => IN.filter(i => i.m === m).sort((a,b)=>a.runs-b.runs)[0]).filter(i => res[i.m.id].winner === i.team);
+  const lowW = decided.map(m => IN.filter(i => i.m === m).sort((a,b)=>a.runs-b.runs)[0]).filter(i => res[i.m.id].winner === i.team);
   if (lowW.length) { const ex = lowW.filter(i => i.runs < 20).sort((a,b)=>a.runs-b.runs);
     add(FI, `The team with the lowest innings of the day has still won <b>${plural(lowW.length,'time')}</b>.${ex.length ? ' ' + list(ex.map(i => `${i.team} were all out for <b>${i.runs}</b> in ${yr(i.m)}`)) + (ex.length === 1 ? ' and still won.' : ', and both still won.').replace(', and both still won.', ex.length > 2 ? ', and all still won.' : ', and both still won.') : ''}`); }
-  const tops = ms.map(m => { const per = {}; IN.filter(i => i.m === m).forEach(i => i.bat.forEach(b => per[b.name] = (per[b.name]||0) + b.runs)); const [n, r] = Object.entries(per).sort((a,b)=>b[1]-a[1])[0]; return {m, n, r, won: wonBy(m, n)}; });
-  const tl2 = tops.filter(x => !x.won); if (tl2.length >= ms.length / 3) { const big = tl2.sort((a,b)=>b.r-a.r).slice(0,2);
-    add(FI, `The day’s top run-scorer has been on the <b>losing side ${tl2.length} times in ${ms.length}</b>. Biggest hard-luck days: ${list(big.map(x => `${P(x.n)} ${x.r} (${yr(x.m)})`))}.`); }
+  const tops = decided.map(m => { const per = {}; IN.filter(i => i.m === m).forEach(i => i.bat.forEach(b => per[b.name] = (per[b.name]||0) + b.runs)); const [n, r] = Object.entries(per).sort((a,b)=>b[1]-a[1])[0]; return {m, n, r, won: wonBy(m, n)}; });
+  const tl2 = tops.filter(x => !x.won); if (tl2.length >= decided.length / 3) { const big = tl2.sort((a,b)=>b.r-a.r).slice(0,2);
+    add(FI, `The day’s top run-scorer has been on the <b>losing side ${tl2.length} times in ${decided.length}</b>. Biggest hard-luck days: ${list(big.map(x => `${P(x.n)} ${x.r} (${yr(x.m)})`))}.`); }
   // odd couples
   const OC = 'Odd couples', ppl = Object.keys(G);
   for (let i = 0; i < ppl.length; i++) for (let j = i+1; j < ppl.length; j++) { const a = ppl[i], b = ppl[j];
-    const tog = ms.filter(m => inT(m, a) && inT(m, a) === inT(m, b)), w = tog.filter(m => wonBy(m, a)).length;
+    const tog = decided.filter(m => inT(m, a) && inT(m, a) === inT(m, b)), w = tog.filter(m => wonBy(m, a)).length;
     if (tog.length >= 4 && w === 0) add(OC, `${P(a)} and ${P(b)} have played on the same side ${tog.length} times and <b>lost all ${tog.length}</b>.`);
     if (tog.length >= 4 && w === tog.length && !(W[a] === G[a] || W[b] === G[b])) add(OC, `${P(a)} and ${P(b)} have played on the same side ${tog.length} times and <b>won all ${tog.length}</b>.`); }
-  ['Green','Blue'].forEach(t => ppl.forEach(n => { const wi = ms.filter(m => m.teams[t].includes(n)), wo = ms.filter(m => !m.teams[t].includes(n)); if (wi.length < 3 || wo.length < 3) return;
+  ['Green','Blue'].forEach(t => ppl.forEach(n => { const wi = decided.filter(m => m.teams[t].includes(n)), wo = decided.filter(m => !m.teams[t].includes(n)); if (wi.length < 3 || wo.length < 3) return;
     const a = wi.filter(m => res[m.id].winner === t).length, b = wo.filter(m => res[m.id].winner === t).length;
     if (Math.abs(a/wi.length - b/wo.length) >= .45) add(OC, `${t} have won <b>${a} of ${wi.length}</b> with ${P(n)} and ${b} of ${wo.length} without.`); }));
-  const un = ms.filter(m => m.teams.Green.length !== m.teams.Blue.length);
+  const un = decided.filter(m => m.teams.Green.length !== m.teams.Blue.length);
   if (un.length >= 2) { const sw = un.filter(m => res[m.id].winner === (m.teams.Green.length < m.teams.Blue.length ? 'Green' : 'Blue')).length;
     add(OC, `The bigger-team myth: there have been ${plural(un.length,'match','matches')} with uneven sides, and the <b>smaller team won ${sw}</b>${sw ? ` (${list(un.filter(m => res[m.id].winner === (m.teams.Green.length < m.teams.Blue.length ? 'Green' : 'Blue')).map(yr))})` : ''}.`); }
   const cs = []; IN.forEach(i => Object.entries(i.ct).forEach(([n, v]) => cs.push({n, v, m: i.m}))); cs.sort((a,b)=>b.v-a.v);
@@ -991,7 +998,7 @@ function vHonours(){
     if (sub === 't_high') inner = tbl('Highest Team Innings', '', TI.slice().sort((a,b)=>b.runs-a.runs).slice(0,10));
     if (sub === 't_low') inner = tbl('Lowest Team Innings', 'Completed innings only (not chases that finished early).', TI.filter(x=>!(x.last && H.results.find(r=>r.m===x.m)?.r.wkts != null && x.team === H.results.find(r=>r.m===x.m).r.winner)).sort((a,b)=>a.runs-b.runs).slice(0,10));
     if (sub === 't_first') inner = tbl('Highest 1st Innings', '', TI.filter(x=>x.first).sort((a,b)=>b.runs-a.runs).slice(0,10));
-    if (sub === 't_target') { const rows = H.results.map(x => withMatch(x.m, () => { const ch = other(x.m.battingFirst), last = x.m.innings[x.m.innings.length-1];
+    if (sub === 't_target') { const rows = H.results.filter(x => !x.r.drawn).map(x => withMatch(x.m, () => { const ch = other(x.m.battingFirst), last = x.m.innings[x.m.innings.length-1];
         const lastRuns = last && last.team === ch ? innFigures(last).runs : 0; return {m:x.m, team:x.m.battingFirst, target: teamTotal(x.m.battingFirst) - (teamTotal(ch) - lastRuns) + 1, won: x.r.winner === x.m.battingFirst}; })).sort((a,b)=>b.target-a.target);
       inner = `<div class="card"><h2>Highest Targets Set</h2><p class="muted small">Runs the chasing side needed to win in the final innings.</p><div class="tablewrap"><table><thead><tr><th>#</th><th>Set by</th><th class="n">Target</th><th>Result</th><th>Match</th></tr></thead><tbody>
         ${rows.map((x,i)=>`<tr><td class="tnum muted">${i+1}</td><td><span class="teamtag ${x.team}">${x.team}</span></td><td class="n"><b>${x.target}</b></td><td class="small">${x.won?'Defended':'Chased down'}</td><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td></tr>`).join('')}</tbody></table></div></div>`; }
@@ -1046,7 +1053,7 @@ function vHonours(){
           const up = !x.first && x.fav && x.r.winner !== 'Tie' && x.fav !== x.r.winner;
           return `<tr><td><button class="namebtn" data-act="mkload" data-id="${esc(x.m.id)}">${esc(String(x.m.year))}</button></td>
           <td class="n tnum">${pc('Green', x.o.pg)}</td><td class="n tnum">${pc('Blue', x.o.pb)}</td>
-          <td>${x.r.winner === 'Tie' ? 'Tie' : `<span class="teamtag ${x.r.winner}">${x.r.winner}</span>`}${up ? ' <span class="pill debut">Upset</span>' : ''}</td></tr>`; }).join('')}
+          <td>${x.r.winner === 'Tie' ? (x.r.drawn ? 'Draw' : 'Tie') : `<span class="teamtag ${x.r.winner}">${x.r.winner}</span>`}${up ? ' <span class="pill debut">Upset</span>' : ''}</td></tr>`; }).join('')}
         </tbody></table></div></div>`; })()}`;
   }
   if (tab === 'win') {
@@ -1054,7 +1061,7 @@ function vHonours(){
       l.forEach(m => withMatch(m, () => { const tm = m.teams.Green.includes(n) ? 'Green' : 'Blue', r = result().winner; if (r === 'Tie') t++; else if (r === tm) w++; }));
       return {n, p:l.length, w, t, l:l.length - w - t, pct: w / l.length}; }).filter(r => r.p >= 3).sort((a,b)=>b.pct-a.pct || b.p-a.p || a.n.localeCompare(b.n));
     const rk = rankCells(rows, r => r.pct.toFixed(4));
-    body = `<div class="card"><h2>Best Win %</h2><p class="muted small">Share of matches won. Minimum 3 matches.</p><div class="tablewrap"><table><thead><tr><th>#</th><th>Player</th><th class="n">Win %</th><th class="n">Played</th><th class="n">Won</th><th class="n">Lost</th>${rows.some(r=>r.t)?'<th class="n">Tied</th>':''}</tr></thead><tbody>
+    body = `<div class="card"><h2>Best Win %</h2><p class="muted small">Share of matches won. Minimum 3 matches. Draws count as a match played, not a win.</p><div class="tablewrap"><table><thead><tr><th>#</th><th>Player</th><th class="n">Win %</th><th class="n">Played</th><th class="n">Won</th><th class="n">Lost</th>${rows.some(r=>r.t)?'<th class="n">Drawn</th>':''}</tr></thead><tbody>
       ${rows.map((r,i)=>`<tr><td class="tnum muted">${rk[i]}</td><td>${pLink(r.n)}</td><td class="n"><b>${Math.round(r.pct*100)}%</b></td><td class="n">${r.p}</td><td class="n">${r.w}</td><td class="n">${r.l}</td>${rows.some(x=>x.t)?`<td class="n">${r.t}</td>`:''}</tr>`).join('')}</tbody></table></div></div>`;
   }
   if (tab === 'heritage') {
@@ -1166,7 +1173,7 @@ function vPlayer(){
     <div class="card"><h3>Dismissed most by</h3>${gotBy.length ? kv(gotBy.map(x=>[pLink(x.bw), x.c])) : '<p class="muted small">None recorded.</p>'}</div>
   </div>
   <div class="card"><h3>Match by match</h3><div class="tablewrap"><table><thead><tr><th>Match</th><th>Team</th><th>Batting</th><th class="n">Wkts</th><th class="n">Ct</th><th class="n">Points</th><th>Result</th></tr></thead><tbody>
-    ${rows.slice().reverse().map(x=>`<tr><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td><td><span class="teamtag ${x.t}">${x.t}</span></td><td class="small">${esc(x.scores.join(', ') || 'did not bat')}</td><td class="n">${x.mw||'–'}</td><td class="n">${x.mc||'–'}</td><td class="n">${Math.round(x.pts)}</td><td class="small">${x.tie?'Tied':x.won?'Won':'Lost'}${x.pom?' · ★ PoM':''}${x.pp?' · Players’ Player':''}</td></tr>`).join('')}</tbody></table></div></div>
+    ${rows.slice().reverse().map(x=>`<tr><td>${yearLink(x.m, String(x.m.year), 'openmatch')}</td><td><span class="teamtag ${x.t}">${x.t}</span></td><td class="small">${esc(x.scores.join(', ') || 'did not bat')}</td><td class="n">${x.mw||'–'}</td><td class="n">${x.mc||'–'}</td><td class="n">${Math.round(x.pts)}</td><td class="small">${x.tie?(withMatch(x.m,result).drawn?'Drawn':'Tied'):x.won?'Won':'Lost'}${x.pom?' · ★ PoM':''}${x.pp?' · Players’ Player':''}</td></tr>`).join('')}</tbody></table></div></div>
   ${avgChart(bat, all.avg === '–' ? null : +all.avg, UI.pbar)}`;
 }
 
@@ -1260,6 +1267,8 @@ document.addEventListener('click', e => {
     case 'askend': UI.ask = t.dataset.what; break;
     case 'askundo': UI.ask = 'undo'; break;
     case 'noask': UI.ask = null; break;
+    case 'mkdraw': UI.ask = null; M.drawn = true; M.drawReason = M.drawReason || 'abandoned'; M.status = 'complete'; save(); refreshListEntry(); V = 'card'; break;
+    case 'undraw': delete M.drawn; delete M.drawReason; save(); refreshListEntry(); break;
     case 'doask': { const w = UI.ask; UI.ask = null;
       if (w === 'undo') { undoOver(); save(); refreshListEntry(); break; }
       const inn = curInn();
