@@ -218,7 +218,7 @@ function impact(m, opts = {}){
         else if (close && bl.pts >= 1.15*bw.pts) { pick = bl; reason = 'From the losing side: a match-winning effort in a close game.'; }
       }
     }
-    return {pick, reason, top: opts.all ? rank.slice(0,6) : rank.slice(0,3), ranked: rank, incomplete};
+    return {pick, reason, top: opts.all ? rank.slice(0,6) : rank.slice(0,3), ranked: rank, incomplete, noAward: !!r.drawn};
   });
 }
 function statLine(x){ const p = []; if (x.r) p.push(`${x.r} run${x.r===1?'':'s'}`); if (x.w) p.push(`${x.w} wicket${x.w===1?'':'s'}`); if (x.f) p.push(`${x.f} catch${x.f===1?'':'es'}/run out${x.f===1?'':'s'}`); return p.join(' · ') || '—'; }
@@ -584,7 +584,7 @@ function awardsBanner(){
   const imp = impact(M), pp = M.playersPlayer;
   if (!imp && !pp) return '';
   return `<div class="awards">
-    ${imp ? `<div class="award"><span class="eyebrow">Player of the Match</span><b>${esc(imp.pick.name)}</b><span class="small muted">${esc(statLine(imp.pick))}</span></div>` : ''}
+    ${imp ? (imp.noAward ? `<div class="award"><span class="eyebrow">Player of the Match</span><b>Not awarded</b><span class="small muted">Match abandoned. Leading performer: ${esc(imp.pick.name)} (${esc(statLine(imp.pick))})</span></div>` : `<div class="award"><span class="eyebrow">Player of the Match</span><b>${esc(imp.pick.name)}</b><span class="small muted">${esc(statLine(imp.pick))}</span></div>`) : ''}
     <div class="award"><span class="eyebrow">Players’ Player</span><b>${pp ? esc(pp) : '—'}</b><span class="small muted">${pp ? 'Voted by the players' : M.voting==='open' ? 'Voting is open' : M.historic ? 'Not recorded' : 'Not voted yet'}</span></div>
     <button data-act="view" data-v="awards">Awards details</button></div>`;
 }
@@ -613,8 +613,8 @@ function vAwards(){
   const rows = tally(M.id), top = rows.length ? rows[0][1] : 0, leaders = rows.filter(x=>x[1]===top).map(x=>x[0]);
   return `${topbar('Awards', `${M.practice?'':'Match '+(M.matchNo||'')+' · '}${resultText(result())}`)}
   <div class="card"><div class="row spread"><h2>Player of the Match</h2><span class="pill">Picked on the numbers</span></div>
-    ${imp ? `<div class="bigmsg" style="padding:8px 0;text-align:left">${esc(imp.pick.name)}</div>
-      ${imp.reason ? `<div class="notice warn small">${esc(imp.reason)}</div>` : ''}
+    ${imp ? `${imp.noAward ? `<div class="bigmsg" style="padding:8px 0;text-align:left">Not awarded</div><div class="notice warn small">This match was abandoned, so there’s no official Player of the Match and it doesn’t count towards anyone’s tally. Leading performer on the day: <b>${esc(imp.pick.name)}</b>.</div>` : `<div class="bigmsg" style="padding:8px 0;text-align:left">${esc(imp.pick.name)}</div>`}
+      ${imp.reason && !imp.noAward ? `<div class="notice warn small">${esc(imp.reason)}</div>` : ''}
       <div class="tablewrap"><table><thead><tr><th>Top three</th><th>Team</th><th>Contribution</th><th class="n">Points</th></tr></thead><tbody>
       ${imp.top.map(x=>`<tr><td><b>${pLink(x.name)}</b></td><td><span class="row" style="gap:6px;flex-wrap:nowrap">${CAP(x.team,'cap-xs')}<span class="teamtag ${x.team}">${x.team}</span></span></td><td class="small">${esc(statLine(x))}${(x.notes||[]).map(t=>`<div class="muted" style="font-size:13px">★ ${esc(t)}</div>`).join('')}</td><td class="n">${Math.round(x.pts)}</td></tr>`).join('')}</tbody></table></div>
       <p class="muted small">Points: 1 per run, plus a bonus for a big share of the innings (smaller in short innings), 10 for a fifty and 15 more for a hundred. 20 per wicket, plus 2 for a top-three batter and 5 for one already on 30+. A top-three batter making 30+ earns 5 extra (both top-order bonuses count from 2024, when batting orders were recorded reliably). 4 per catch or stumping and 8 per run out, plus 2 if the batter had made 30+. Bonuses for a new personal best (once a player has two previous matches), a lone hand (30+ when no one else got near), a best-ever bowling haul, taking most of an innings’ wickets, and the top score in the innings that set up the win. Final-innings efforts count up to 1.5 times in a close match. A losing player only wins if they’re 50% clear of everyone on the winning side, or 15% clear in a close match.</p>
@@ -865,7 +865,7 @@ function honoursData(){
   done.forEach(m => withMatch(m, () => {
     const maxNo = Math.max(...m.innings.map(i=>i.no));
     const imp = impact(m);
-    if (imp) { push(H.pom, imp.pick.name, m); (imp.ranked||[]).forEach(x => H.pts[x.name] = (H.pts[x.name]||0) + x.pts); }
+    if (imp) { if (!imp.noAward) push(H.pom, imp.pick.name, m); (imp.ranked||[]).forEach(x => H.pts[x.name] = (H.pts[x.name]||0) + x.pts); }
     ['Green','Blue'].forEach(t => m.teams[t].forEach(n => { H.apps[n] = (H.apps[n]||0) + 1; push(H.games, n, m); }));
     const day = {};
     m.innings.forEach(inn => { const f = innFigures(inn);
@@ -1138,7 +1138,7 @@ function vPlayer(){
         if (b && b.wkts) { wk += b.wkts; mw += b.wkts; if (b.wkts >= 3) threes++; if (!best || b.wkts > best.v) best = {m, v:b.wkts, key: inn.team+'|'+inn.no}; if (inn === fin && fin.team !== m.battingFirst) defend += b.wkts; }
       });
       if (mw && (!bestDay || mw > bestDay.v)) bestDay = {m, v:mw};
-      rows.push({m, t, scores, mw, mc, pts: mine ? mine.pts : 0, won: r.winner === t, tie: r.winner === 'Tie', pom: imp && imp.pick.name === name, pp: m.playersPlayer === name});
+      rows.push({m, t, scores, mw, mc, pts: mine ? mine.pts : 0, won: r.winner === t, tie: r.winner === 'Tie', pom: imp && !imp.noAward && imp.pick.name === name, pp: m.playersPlayer === name});
     }); });
   const agg = l => { const runs = l.reduce((a,x)=>a+x.v,0), no = l.filter(x=>x.no).length, outs = l.length - no; return {runs, inns:l.length, no, avg: outs ? (runs/outs).toFixed(2) : '–'}; };
   const all = agg(bat), hs = bat.length ? bat.reduce((a,x)=>x.v>a.v||(x.v===a.v&&x.no)?x:a, bat[0]) : null;
@@ -1191,7 +1191,7 @@ function exportAll(){
     m.innings.forEach(i => { const f = innFigures(i);
       f.bat.forEach(b => inns.push([m.matchNo, m.year, i.no, i.team, b.pos, b.name, b.out?b.out.how:'Not out', b.out&&(NEEDS_FIELDER[b.out.how]||b.out.how==='Caught & bowled')?(b.out.fielder||b.out.bowler||''):'', b.out&&b.out.how!=='Run out'&&b.out.how!=='Unknown'?(b.out.bowler||''):'', b.runs, b.out?'':1, b.bk?b.balls:'']));
       f.bowl.forEach(b => bowl.push([m.matchNo, m.year, i.no, i.team, b.name, b.overs??'', b.maidens??'', b.runs??'', b.wkts])); });
-    mt.push([m.matchNo, m.year, m.date, m.battingFirst, m.inningsPerSide, r.g, r.b, r.winner, resultText(r), imp?imp.pick.name:'', m.playersPlayer||'']);
+    mt.push([m.matchNo, m.year, m.date, m.battingFirst, m.inningsPerSide, r.g, r.b, r.winner, resultText(r), imp?(imp.noAward?'Not awarded (abandoned)':imp.pick.name):'', m.playersPlayer||'']);
   }));
   const pl = [['Heritage No','Player','Debut','Matches']].concat(players.map((p,i)=>[i+1, p.name, p.debut||'', apps[p.name]||0]));
   const wb = XLSX.utils.book_new();
@@ -1208,7 +1208,7 @@ function exportXlsx(){
     f.bat.forEach(b => inns.push([M.year, i.no, i.team, b.pos, b.name, b.out?b.out.how:'Not out', b.out&&(NEEDS_FIELDER[b.out.how]||b.out.how==='Caught & bowled')?(b.out.fielder||b.out.bowler):'', b.out&&b.out.how!=='Run out'?(b.out.bowler||''):'', b.runs, b.out?'':1, b.bk?b.balls:'']));
     f.bowl.forEach(b => bowl.push([M.year, i.no, i.team, b.name, b.overs??'', b.maidens??'', b.runs??'', b.wkts])); });
   const match = [['Year','Date','Batted First','Innings per Side','Green Total','Blue Total','Winner','Result','Player of the Match','Players’ Player'],
-    [M.year, M.date, M.battingFirst, M.inningsPerSide, r.g, r.b, r.winner, resultText(r), imp?imp.pick.name:'', M.playersPlayer||'']];
+    [M.year, M.date, M.battingFirst, M.inningsPerSide, r.g, r.b, r.winner, resultText(r), imp?(imp.noAward?'Not awarded (abandoned)':imp.pick.name):'', M.playersPlayer||'']];
   const team = [['Team','Players']].concat(['Green','Blue'].map(t=>[t, M.teams[t].join(', ')]));
   const deb = [['Player','Debut']].concat((M.debutants||[]).map(n=>[n, M.year]));
   const wb = XLSX.utils.book_new();
