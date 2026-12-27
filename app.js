@@ -554,6 +554,18 @@ function vInningsDone(){
 }
 
 /* ---- scorecard ---- */
+// Fall of wickets from the over-by-over record. Ball order inside an over isn't stored, so the score for
+// wicket N counts every run in that over by batters who were already in, and none by the batter who replaced them.
+function fowList(inn){
+  if (inn.card || !inn.overs) return [];
+  const f = innFigures(inn), out = []; let score = 0, k = 0;
+  overList(inn).forEach((o, oi) => {
+    const lines = o.lines || [], add = maxIdx => lines.filter(l => l.b <= maxIdx).reduce((a,l)=>a+(+l.runs||0),0);
+    (o.wkts || []).forEach(w => { k++; out.push({k, score: score + add(k), name: f.bat[w.b] ? f.bat[w.b].name : '', over: oi + 1}); });
+    score += lines.reduce((a,l)=>a+(+l.runs||0),0);
+  });
+  return out;
+}
 function cardHtml(inn){
   const f = innFigures(inn);
   return `<div class="card"><div class="row spread"><h2 class="row" style="gap:10px">${CAP(inn.team,'cap-sm')}<span><span class="teamtag ${inn.team}">${inn.team}</span> · ${ord(inn.no)} innings</span></h2><span class="tnum" style="font-family:var(--display);font-size:26px;font-weight:700">${f.wkts}/${f.runs}</span></div>
@@ -562,6 +574,7 @@ function cardHtml(inn){
   <tr class="tot"><td></td><td>Total</td><td class="howout">${f.overs==null?'':f.overs+' overs'}</td><td class="n">${f.runs}</td><td></td><td></td></tr></tbody></table></div>
   ${f.bowl.length ? `<div class="tablewrap"><table><thead><tr><th>Bowler</th><th class="n">O</th><th class="n">M</th><th class="n">R</th><th class="n">W</th><th class="n">Econ</th></tr></thead><tbody>
   ${f.bowl.map(b=>`<tr><td>${pLink(b.name)}</td><td class="n">${b.overs??'–'}</td><td class="n">${b.maidens??'–'}</td><td class="n">${b.runs??'–'}</td><td class="n"><b>${b.wkts}</b></td><td class="n">${b.overs?(b.runs/b.overs).toFixed(1):'–'}</td></tr>`).join('')}</tbody></table></div>` : ''}
+  ${(() => { const fw = fowList(inn); return fw.length ? `<div class="fow"><span class="eyebrow">Fall of wickets</span><p class="small">${fw.map(x=>`<b class="tnum">${x.k}-${x.score}</b> (${esc(x.name)}, ov ${x.over})`).join(' · ')}</p><p class="muted small">Exact balls within an over aren’t recorded, so each score is worked out from the runs in that over by the batters already in.</p></div>` : ''; })()}
   ${inn.card ? '<p class="muted small">Scored before the app: runs and dismissals only. Balls faced and bowlers’ overs and runs weren’t recorded.</p>' : ''}</div>`;
 }
 function awardsBanner(){
